@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Quest Compass: the quest item button now sits above the rows, so clicking it uses the item instead of opening the quest log, and it fires once per click.
 - Pace: the time-to-level number now uses this level's pace by default instead of the whole-session average, which idle time and travel dragged far too low (20 hours when it was a few). Existing installs switch over once; you can still pick another in the Pace settings.
 - Quest Compass: items the quest database lists under a different number than the game uses (like the Fresh Carcass) are now found in your bags by name, so "you have 0" no longer shows when you carry it, the quest is not ranked down for a missing item, and its use button appears.
 - Quest Compass: item buttons now also work for quest items you picked up or looted (not only ones the quest handed you), by matching the usable items in your bags to the quest's required items in the quest database. The Quest Compass report lists usable quest items in your bags.

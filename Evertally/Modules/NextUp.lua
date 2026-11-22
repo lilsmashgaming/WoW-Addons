@@ -207,7 +207,12 @@ local function useButton(f, i)
     if u then return u end
     u = CreateFrame("Button", nil, f, "SecureActionButtonTemplate")
     u:SetSize(28, 28)
-    u:RegisterForClicks("AnyUp", "AnyDown")
+    -- sit well above the rows: a row that is created after this button would otherwise sit on top and take the click (opening the quest log)
+    u:SetFrameLevel((f:GetFrameLevel() or 1) + 30)
+    u:EnableMouse(true)
+    -- fire once, on the same edge the game's own action buttons use
+    local keyDown = _G.GetCVar and call(GetCVar, "ActionButtonUseKeyDown")
+    u:RegisterForClicks((keyDown == "1" or keyDown == 1) and "AnyDown" or "AnyUp")
     u:SetAttribute("type", "item")
     u.icon = u:CreateTexture(nil, "ARTWORK")
     u.icon:SetAllPoints(u)
