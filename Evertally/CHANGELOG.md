@@ -1,0 +1,336 @@
+# Changelog
+
+All notable changes to Evertally. Newest first.
+
+## 0.29.1
+- Quest Compass: items the quest database lists under a different number than the game uses (like the Fresh Carcass) are now found in your bags by name, so "you have 0" no longer shows when you carry it, the quest is not ranked down for a missing item, and its use button appears.
+- Quest Compass: item buttons now also work for quest items you picked up or looted (not only ones the quest handed you), by matching the usable items in your bags to the quest's required items in the quest database. The Quest Compass report lists usable quest items in your bags.
+- Quest Compass: a dungeon run now names the actual dungeon (found from where the quests' targets spawn, not the open-world zone the quests are filed under), and its tooltip says where the entrance is and how far, or says plainly when the quest database has no door location.
+- Quest Compass route: stops are now grouped by zone (finish everything in one zone before moving to the next) instead of hopping between continents, group dungeon runs go last and show the dungeon name instead of "From your bags / anywhere", stops outside your current zone name their zone, and a quest on another continent now costs about 20 minutes of travel instead of a flat 12.
+- New "/et safe" switches (settings, tooltip, itembtn, map, bindings, party, all, none) turn off, after /reload, the features that reach into the game's own systems, so the cause of the action-bar taint can be found by elimination.
+- Taint log fixes: the NPC sheet no longer does arithmetic on text height the game marked secret; the world map overlays (Quest Compass areas, Waymarks pins) now do nothing in combat and redraw as combat ends, so the game can build its own map pins undisturbed.
+- New: Party Sync (the "Party" button on the Quest Compass, or /et party). Party members who also run Evertally swap quest lists over the hidden addon channel, and a window shows the quests they have that you do not, and the quests you have that they do not. Only quest numbers are sent.
+- Quest Compass: when party members are on the same quest, its row shows "party 2/3" and the tooltip names who is on it and who is not (quests in your own log only).
+- Quest Compass: a quest that has a usable item (a "Use:" item the quest gave you) now gets a button next to its row. Click it to use the item, like the game's own tracker. The panel cannot be dragged or resized in combat, because the item buttons are protected.
+- Fishing: a gear swap now stops the moment combat starts (before, it kept equipping and the game logged action-bar taint from Evertally). Equips are also refused in combat.
+- Debug: new "Taint trail" report lists the moments Evertally changed gear, macros, keys or settings, with times that match Logs\taint.log.
+- Debug: new "Taint log" button. It turns on the game's taint log (the same as /console taintLog 2), stays on at every login until you switch it off, and shows ON or off.
+- Quest compass: quests that need a found item (such as the Undercity library books) are no longer suggested until you hold that item, and the pickup tooltip says how many are hidden. Quests whose items creatures drop or vendors sell are unchanged.
+- Debug "Group Finder" report now also dumps categories and activities, your quest log against the game's quest groups, every field of the listings the game holds, your own listing and applicants, and Group Finder event counts. Read-only.
+- Debug: new "Group Finder" report. It lists which Group Finder functions this client gives addons and shows a sample listing, so we can see what a finder add-on can build on. Read-only.
+- Quest rewards: the reward you pick now has a bright gold frame and a soft glow, and the other choices fade a little, so the choice is easy to see.
+- NPC card stays off other open windows: it sits to the right of the vendor or talk window, or on the left, below or above when the right side is covered (for example by the profession window).
+- NPC sheet no longer compares text the game marked secret (the game logged that as taint from Evertally).
+- Realm names are no longer used or shown anywhere. Price books, ledger data, recipes and saved characters are kept per faction; older saves under a realm name are folded in automatically on first load.
+- Item tooltip: other characters on a realm of the same kind (PvP, PvE, RP) are listed by name only; the realm name shows only for a different kind.
+- Scan accuracy (found from the Debug log): the game's list held 364,966 rows but the scan began reading at about 36,000 because the list was still filling in (7,000+ update events). The scan now waits until the list stops growing for 3 seconds, and keeps reading if it grows during the read. The live check also compares quantity and logs mismatches from older scans. A scan that still ended while the list grew is flagged "may be incomplete".
+- Price books: a character whose game returns an empty realm name (seen on the Bank character) filed scans under "-Horde", splitting the history. The realm now skips empty names, remembers the last real one, and any stray book is merged into the real realm book (newer scan leads, history joined, scan counts added). t80.
+- Ledger Learned page names the price book (realm and faction) it is showing.
+- Taint fix: windows no longer go into the game's UISpecialFrames list (the taint log named EvertallyTalkFrame there, which tainted the game's close-windows code). Escape now closes them through ns.EscClose, which listens only while the window is shown.
+- Gold per hour now includes auction house profit (sales paid out minus what you bought; sale money from the mailbox is recognised by its invoice). Option "Count auction house profit" in Purse settings; new "Auction profit" row. Minimap tooltip tidied into label/value rows.
+- Scan button shows "Receiving 120,000" while the game fills its list (was "Waiting..."), and reading uses a per-frame time budget (about 8 ms) so it runs faster on a fast PC. Same rows, same results (t77).
+- Accuracy check restarts with every scan and allows 2 copper on very cheap items. Verified from a real log: the fixed scan read 361,985 rows (6,781 items) instead of about 36,000.
+- Ledger bottom line and Bags subtitle shortened to fit (last scan only).
+- Tooltip is now plain "Label: value" rows: Auction, Vendor, Last scan, For sale (and You have). Hold Shift for Listings, Typical, Trend, 7 days, Source, Stack of N and Pays more. Sections set to "Hold Ctrl" also show with Shift.
+- Item tooltip redesign for trust: the Auction line shows the price with a colour-coded freshness (green under 1 h, yellow under 12 h, orange under 2 days, red older) and "live" when you read it in the game's own auction tab; under it how many are for sale in how many listings, the typical price when the cheapest is well below it, and a warning when there is only one listing or the cheapest is far below the rest. Hold Ctrl for the 7-day range, where the price came from, and the accuracy check.
+- Accuracy check: whenever you open an item in the game's Buy or Sell tab within 20 minutes of a scan, Evertally compares the live price with what the scan saved and keeps the score ("Checked against live listings: 11 of 12 matched the scan (within 5%)"), shown on the Ledger status line, the tooltip (Ctrl) and the Debug Ledger report, with any mismatches listed.
+- Ledger prices are now honest about their age. A price the newest scan did not list shows "last seen 47 h ago" with "not listed in the scan from 13 min ago", instead of looking current; the Bags page marks such rows "old".
+- Live prices: when you open an item in the game's own Buy or Sell tab, Evertally keeps what the game shows as that item's fresh price (or "none for sale, checked just now"). It only reads what the game sends and never sends a search of its own.
+- The Scan button counts down to the next allowed scan (one per 15 minutes for the whole account, whichever character scanned), and the Ledger says which character made the last scan.
+- Quest Compass no longer says "Learn the flight path" for a path you already have: the flight map names zones in short form ("Hammerfall, Arathi"), which the check did not match to "Arathi Highlands".
+- World map: the game already draws where to kill things, so Evertally's circles now only mark what the game's map leaves out (quest givers "!", things to use or open, objects to find such as carcasses, vendors). A small switch at the bottom right of the map brings the kill and farm areas back.
+- World map circles are one calm blue; the quest name in their tooltip uses the game's difficulty colour (grey, green, yellow, orange, red); mouse over a circle or a quest on the Compass list and that quest glows brighter with its name while the rest fade back. No more rainbow colours or numbers.
+- World map: only the circles of the best 3 quests you are working on are drawn now (the "!" marks of quests you have not taken always show). Hovering a quest on the Compass list shows just that one; a small switch at the bottom left of the map shows every quest again.
+- Quest Compass no longer offers a chain quest (e.g. Drum Fel's Call to Arms) before the quest ahead of it is handed in, even when the data has no prerequisite recorded: the order is now also worked out from the "next in chain" links.
+- Talk: the pause before Accept / Complete is now a very short 0.15 s by default (it was 1.5 s), mashing Space only pushes it back a fraction of a second, and the text reveals twice as fast; a vendor who also repairs shows the repair hammer on its shop option.
+- Talk: the reward line now has a "Rewards:" header, and XP is the amount in the game text style (no violet pill).
+- Quest Compass ranking overhaul: quests are scored by whether you can actually finish them. A new difficulty rating combines the level gap (steep: +4 levels is less than half as attractive, +6 nearly hopeless) with the NPCs you must kill or loot (elite targets, or targets well above you, count heavily). Time now scales with the number of kills left and adds a cost for deaths. Quests that are too hard for you right now are left out of the list ("N too hard for now") and come back as you level. Tooltips explain why a quest is harder than it looks.
+- Map circles are tighter: a single named target (like the one NPC that drops a quest item) is a small circle labelled with its name instead of a big merged area, and it is no longer merged with other spots.
+- Crafting tooltip: an item whose result is not sold at the auction house (enchanting rods, for example) now shows what its materials cost instead of "materials cost unknown"; the profit part says there is no auction price to compare.
+- Map circles: a quest you have not taken yet now shows only where to pick it up (the game's own yellow "!" at the quest giver, hoverable, no circle) instead of its kill and farm spots; the spots appear once you accept it.
+- Quest Compass map circles: filled disc plus outline, a click-to-hide legend, hover a Compass row to show only that quest, hover a circle for the quest's details, click to open it in the quest log.
+- All pop-up menus rebuilt: icons on every row, gold hover bar, dim hints, dividers before dangerous actions. Right-clicking a map circle opens a small menu (open in quest log, details, waypoint, hide). The legend box on the map is gone.
+- Talk: conversation options now show a picture instead of a white dot: the game's own conversation icons (vendor bag, inn binder, trainer, flight, bank, speech bubble), taken from the option itself.
+- Map circles follow the quest's progress: item sources (shops, drop spots) vanish once you hold the item, and a quest that is ready to hand in shows only a green TURN IN circle at the quest giver. The player arrow is raised above the circles.
+- Ledger scan: the full-list request now waits up to 2.5 minutes (button shows the wait) and also checks the list directly, before falling back to page-by-page. The scan works out from the data itself whether the game's buyout is per item or per stack, and "typical price" is now the middle of the cheapest 15% instead of an average. The Debug report says how the list arrived and whether another addon asked for it first.
+- Map circles restyled to look like Blizzard's quest areas: soft translucent fill with a crisp edge, touching circles of one quest merged into a single area, and the player arrow stays visible on top.
+- Fixed circles on the left side of the map being hidden behind the map's own art; the Flame-type "use it here" spot is now a brighter circle labelled USE HERE, and repeated Farm labels are shown once.
+- Quest Compass: a quest that needs an item you do not carry (such as a lure) is charged the time to get it, ranked lower, and says so in its tooltip. New right-click item "Highlight area on map" opens the world map with soft gold circles over where the quest's kills, items and objects are (from the quest database; read-only).
+- Quest Compass: the row tooltip and Quest details now have a "How to do it" section: the item you must bring or use, where it drops or is sold, and hidden steps such as using it at a named spot (from the quest database). The unexplained "Heat" bar is replaced by "Your list: #N of M (X% as fast as #1)".
+- Ledger: new Listings page shows your own auctions, whether anyone undercut you at your last scan, and time left. Read-only; refreshing asks the game for your list once per click.
+- Selling speed is now judged from the evidence: supply falling while the price rises counts as buying, one big drop is a one-time burst, and a price far above its usual level is flagged as a spike. Profit for a craft is figured at the usual price when the current price is an unsupported spike. Your own sold and expired auctions count first.
+- Listings: select a listing and press Cancel selected to cancel that one auction after a confirmation pop-up (one click, one cancel; never automatic, never in bulk).
+- Ledger tabs now carry icons with a gold underline on the open one, and the scan button is an icon at the top right (progress text appears beside it while it runs).
+- Item tooltips lead with the Auction and Vendor prices, then how it sells. The "Hold Shift" and "Hold Ctrl for more" hint lines are gone; Shift and Ctrl still reveal the same extra detail.
+- Scan reminder: opening the auction house shows a small card when your last scan is older than a setting (3 hours by default, 0 turns it off). It only reminds; scans still start from your click.
+- Quest Compass: stops on the same map are now ordered nearest-next, so it no longer sends you to a far hand-in and then back to a spot beside where you started.
+- Quest Compass: quests above your level are now ranked lower the further above you they are (a level 37 quest at level 32 no longer looks like free XP), and the tooltip says so.
+- Fixed the Professions page failing to open (wrong argument order in a text helper).
+
+## 0.29.0
+- New Gathering page (Journal): a card each for Mining, Herbalism and Skinning with the last items you gathered (amount and place) and what you have found most of, with the zone it came from most.
+- New Professions page (Journal): per profession, the recipes that pay best after materials and the auction cut, using prices from your own scans; a list of what you craft with quantities; and this week's crafted count, estimated profit and recorded sales. A Professions module adds skill rows (First Aid, Cooking and the rest) for the tracker windows.
+- Quest Compass is now a route. The tracker leads with a "Next:" line, then numbered stops; hand-ins, pick-ups and objectives at the same place are grouped. Work rows name the actual task ("Kill 6 Boulderfist Ogre (2/8)").
+- Saved data is checked on load: a damaged or hand-edited saved-variables file is repaired instead of breaking the addon.
+- Wording and documentation cleanup for public release (README, LICENSE, packaging file).
+
+## 0.28.0
+- Pace: XP this session, XP this level, time on this level, and a live estimate to level on hover (session, rolling or level pace).
+- Purse: vendor sales earned, repairs, mail income and auction income, tracked separately.
+- Compact bar redesigned (resizable, hover panel with detail rows, quick session resets for XP, gold or both, plus Undo). The minimap tooltip is shorter and its menu carries the same resets.
+- Fishing: the Fishing Hole tracker is a tackle box, closes when you take your pole off, and puts your normal gear back (setting). The "Fishing time?" prompt has a distance setting in yards and goes away when you walk off.
+- Settings: visible scrollbar; module cards no longer overlap their text.
+
+## 0.24.0 - 0.27.0
+- Fishing module (pole swap, catch tracker), session tallies and a statistics page, Ledger bag and auction views, and Quest Compass ranking improvements.
+
+## 0.3.1
+Zone browser: new "Class & professions" filter. Lists your own class quests plus profession quests (Cooking, First Aid, Fishing, etc.) with the same Available / Coming up / Done sections. Profession entries show as locked until the quest data says you meet the skill requirement.
+
+## 0.4.0 - Completionist rewards
+- Zone tiers: Bronze 25%, Silver 50%, Gold 75%, Platinum 100% (zone needs 3+ quests). Zone rows tint by tier; Platinum zones get [P].
+- Turning in a quest that crosses a tier shows a banner, plays a sound and prints to chat. Existing progress at first load is recorded silently, so no spam.
+- Zone header shows "N to go" and how many more quests reach the next tier. Trophy line (top right) totals tiers and overall % across regular zones.
+- New filter "Closest to 100%": zones 50%+ done, fewest quests remaining first.
+- Right-click a quest to skip it (bugged, unobtainable, wrong-faction leftovers). Skipped quests leave the total so 100% is reachable; right-click again to restore.
+
+## 0.5.0 - Where to quest
+- Zone browser rebuilt: tabs (Best for me, Nearly done, In progress, All zones, Dungeons, Class & Prof.) replace the filter button. Opens on "Best for me" with the top zone selected; a "<- you are here" tag marks your current zone.
+- Detail pane answers "where do I go": a one-line "Start at <NPC> (x, y) - N quests", plus a "Start here - quest hubs" list of the NPCs with the most of your open quests. Click a hub for a map waypoint.
+- Quests far above your level (needs level 4+ higher, or quest 7+ levels above you) are hidden and summarised as "N more unlock at higher levels". Toggle with the button above the list, or in Settings > Modules > Zones. "Coming up soon" starts collapsed.
+- Best list is capped at 10 and drops zones far behind the top pick.
+- Minimap button: click for the zone browser, right-click for a menu, drag to move. Tooltip names your current best zone. Hide/show in Settings > General.
+
+## 0.6.0 - Getting there
+- "How to get there" button on every zone in the browser: directions from where you are to the zone's first quest hub.
+- Flight paths are learned from the flight map: open it at any flight master and Evertally records which paths you have and which are directly reachable from that master. Directions use only that (no invented routes or times).
+- Flight master locations come from QuestieDB (one per zone chosen nearest the first hub). Flight nodes are matched to zones by the zone name in the node's label.
+- Walking estimates use straight-line distance, the zone's world size from the client (rough default if unavailable), and your current run speed (7 yd/s default).
+- `/et taxi` prints what the client's flight map API returns and what Evertally has remembered. Run it once while talking to a flight master and include the output in a bug report if directions look wrong.
+
+## 0.6.1 - Stricter "is this quest mine?"
+- Quests are now checked against more of QuestieDB's gates when the data has them: class and race, profession skill (hidden if you don't have the profession, locked with "needs Alchemy 200 (you have 150)" if your skill is too low), required spell, profession specialization, max level, quests that expire when another is done, parent quests, reputation min/max, and event-only quests (hidden).
+- Skills are read from the client's profession list. The Class & Prof. tab only lists professions you have.
+- Tooltips list each quest's requirements. `/et why <part of quest name>` prints the verdict and every gate found for matching quests; use it when a quest shows up that shouldn't.
+- Learning a spell, gaining a skill or changing reputation refreshes the lists.
+
+## 0.7.0 - Full route from wherever you are
+- "How to get there" now plans from your current position: walking, the flight paths Evertally has learned from your flight maps, the Horde zeppelins (Orgrimmar - Undercity - Grom'gol) and the Ratchet - Booty Bay boat (verified against Method's Forever travel routes page, Oct 2026). It picks the lowest estimated time and lists numbered steps with a total.
+- "Start navigation" sets a waypoint for each walking leg and moves on automatically when you arrive (flights and zeppelins advance when you land in the right zone). "Stop navigation" ends it.
+- Flight routes only use paths you have opened a flight map for. Open the map at one master on each continent so Evertally learns which of your paths are connected.
+- Overland distance between zones uses the client's world-position API when it exists (`/et taxi` prints whether it does). Without it, only same-zone walking and city <-> outside-zone hops can be planned, and you get the older flight-master directions instead.
+- Alliance boats and the Deeprun Tram are not modelled yet.
+
+## 0.7.1 - Easy debug button
+- A button "Evertally: copy debug info" appears above the flight map whenever it is open (it hides when the map closes). Click it, then press Ctrl+C: a window opens with all the diagnostic text already selected.
+- `/et taxi` opens the same window. It reports client build, which map/flight/skill APIs exist, a world-position test at your feet, the flight nodes on screen with types and positions, and everything Evertally has remembered.
+
+## 0.7.2 - Fixes from the first real debug report
+- Your position inside cities (e.g. Undercity, map 1458) was not recognised, which stopped route planning. Maps missing from QuestieDB's lookup are now derived from its area -> map table.
+- Flight node labels abbreviate zones ("Tirisfal", "Stranglethorn", "Arathi"); they are now matched loosely to the full zone names.
+- Only CURRENT and REACHABLE flight nodes count as yours. DISTANT nodes (and the dummy "Generic, World target") are ignored, because they can simply be paths you have not found. Paths remembered by 0.7.1 are rebuilt from the recorded connections.
+- Reputation checks also try C_Reputation.GetFactionDataByID (GetFactionInfoByID doesn't exist in this client). The debug report lists which exists.
+
+## 0.7.3 - Thunder Bluff and other maps QuestieDB doesn't list
+- Zone detection falls back to the map's own name and its parent maps when QuestieDB's tables don't have a map (Thunder Bluff was one), and learns the answer. Waypoints and walking distances use the same lookup.
+- Confirmed from the Kalimdor debug report: nodes listed as DISTANT are paths you have not discovered (e.g. Shadowprey Village); only CURRENT and REACHABLE count as yours.
+
+## 0.8.0 - Real walking directions
+- Walking legs now read like directions: "Head south-west from your position in Thunder Bluff to Gurda Wildmane in Desolace: about 2,000 yards, 6 min", plus "Route crosses: Mulgore > Desolace" computed from the client's own map data (when `C_Map.GetMapPosFromWorldPos` works; `/et taxi` checks it).
+- Your own travel notes: `/et note Thunder Bluff > Desolace : go south-west to the cave entrance...`. Notes show under any walking leg or route between those zones. `/et notes` lists them, `/et note del 2` removes one. A first note for Thunder Bluff > Desolace is added from the directions you described.
+- Landmarks like cave entrances are not in any data source was found, which is why notes exist: you (or anyone you share the text with) supply them once and Evertally shows them whenever the route passes through.
+
+## 0.8.1 - Flight master fix
+- Fixed: flight masters were read from the wrong QuestieDB flag (8192 is the *stable* master in Era/Forever data; flight master is 8). Routes could send you to a stable master such as Bulrug instead of the real flight master (Tal). The list is now 61 real flight masters instead of 47 stable masters.
+- Routes pick the flight master nearest to you (or to your destination in other zones), and skip the walking step when you are already standing at one.
+- The unverified "Thunder Bluff > Desolace" note seeded in 0.8.0 is removed. Your own `/et note` entries are kept.
+
+## 0.8.2
+- Debug report builds the zone index first, so the Position line no longer shows zone=nil.
+- Flight-map entries marked "zz" (retired nodes such as zzOLDPowderfuse Port) are never stored as paths.
+
+## 0.8.3
+- Clicking a waypoint button (quest, hub, route step) now opens the world map on that spot. The quest browser hides while the map is open and returns when you close it. Navigation only opens the map for the first step. Turn it off in Settings > Zones ("Open the world map when I set a waypoint").
+
+## 0.8.4
+- Clicking a quest that is in your log opens the game's quest log on that quest (the waypoint is still set). If the quest log can't be opened, it falls back to the map waypoint. The browser steps aside and returns when the log or map closes.
+
+## 0.9.0 - Visual overhaul
+- New original art in `Art/` (drawn by `tools/gen_art.py`; nothing copied from the game or the web): textured dark panel with gold trim and corner ornaments, divider, banner glow, glossy progress bar with 25/50/75% ticks, level badges, and an icon sheet (Bronze/Silver/Gold/Platinum medals, quest "!", log scroll, flight wing, boat, zeppelin, boots, crown, skull, check, lock, star, compass, pin).
+- Zone list: level chip per zone (gold = fits your level, red = too high, grey = outgrown), crown on the top pick, medal next to zones that reached a tier, pin where you are.
+- Zone header: tier-coloured banner and medal; the bar fills in the tier colour.
+- Quest rows get state icons; route steps get flight/walk/zeppelin/boat icons; the trophy line shows the four medals.
+- Celebration toast now has a big medal, a tinted glow that pulses, and a fade-in.
+- Minimap button uses the compass icon. Buttons got a gloss line and a gold underline when active/hovered.
+- `/et art` opens a check window with every texture. If something shows as a plain square, the Art folder did not load.
+
+## 0.9.1 - Tracker window styling, icon polish
+- The tracker windows get the same look: ornate gold frame with corner pieces (follows each window's opacity), title with compass icon and a divider, group headers with a rule, alternating row stripes, a glossy rounded XP bar, and a dotted resize grip.
+- Row icons (XP and level rows = star, time rows = clock, kill rows = skull, gold rows = coin). Turn off under Settings > Appearance > Row icons.
+- Appearance > Border has a new "Ornate" choice (the new default); "Evertally" is a new bar texture (also the new default). Both are applied once on upgrade; switch back to Thin / Flat any time.
+- Redrew the skull (angular, less bubbly) and zeppelin (long hull, fins, gondola); added coin, clock and grip art.
+
+## 0.9.2 - Quest Compass
+- The zone browser is now the **Quest Compass** (`/et quest`, `/et compass` or `/et zones`, minimap button, window menu).
+- More breathing room: the zone header sits inside a taller banner with the buttons centred on it, the "x of y done" and "Start at" lines have gaps, the progress bar and quest list start lower, wider outer padding, taller zone rows and tabs. The window is a little larger (920x700).
+- Tracker row and title icons are bigger (text size + 4).
+
+## 0.9.3 - Tooltips everywhere
+- Hover tooltips with a short delay (default 0.35 s; Settings > General > Tooltip delay, 0 = instant, or turn them off with Tooltip detail = Off).
+- Quest Compass: progress bar (quests done plus what each medal needs), medal counts, tabs, Sort / Later quests / How to get there / Close buttons, zone rows (levels, progress, ready count, tier), hub rows, section headers, quest rows (existing details, now delayed).
+- Tracker: Collapse, Window menu, Reset, Pause, the resize grip, and the whole-window summary tooltip all use the same delay.
+
+## 0.10.0 - Talk (dialogue box)
+
+A new module that replaces Blizzard's quest and gossip windows with a dialogue box at the bottom of the screen,
+in the spirit of Immersion (own implementation, own art):
+
+* The NPC's name and 3D portrait on the left, the text a few words at a time, one short page per click.
+* **Space** (or click) continues, accepts a quest, continues a hand-in, completes the quest. **Esc** says goodbye / declines.
+  **Backspace** or right-click goes back a page.
+* Gossip and quest lists are numbered: press **1-9** to choose. Space picks a quest you can hand in, otherwise the first new quest.
+  It never picks an ordinary gossip option (vendors, flight masters, inns) for you.
+* Quests with several rewards are never completed for you: click the reward you want, then press Space.
+* In combat the default Blizzard window is left alone (option to change).
+* Settings: Modules > Talk (Space on/off, reveal speed, text size, portrait, hide Blizzard windows, combat).
+* `/et talk` reports which quest/gossip calls this client really has and which events have fired. `/et talk demo` previews the box.
+
+Not verified in the Forever client yet (only simulated): hiding QuestFrame/GossipFrame, the 3D portrait, keyboard capture.
+`/et talk` shows what is missing if anything does not work.
+
+## 0.11.0 - Waymarks (your own map pins + Find)
+
+* **Notes on the world map and minimap.** Stand on a spot and press *Add note here* (or `/et pin silk cloth`), or open the world map, use its **Waymarks** button and click the spot. Each note has a name, optional details and a type (farming spot, good XP, rare, gathering, trainer/vendor, other).
+* **Two layers, shown together:** *Shared* (every character) and *This character*. Move or copy a note between them from its right-click menu.
+* **Find:** trainers (every profession with its rank, e.g. "Artisan Enchanter", highest rank first), class trainers (yours first), flight masters, innkeepers, bankers, auctioneers, stable masters, repair vendors and all vendors, with a search box. Left-click for a waypoint and the map; right-click to save the spot as a note. Built from QuestieDB at runtime, nothing bundled.
+* **Copy / paste:** export your notes as one line of text to share, or import one.
+* `/et pin` opens your notes, `/et pin find` opens Find, `/et pin probe` reports what this client supports (map canvas, your position, map size for the minimap, NPC counts).
+
+Simulated only so far: drawing on Forever's world map and minimap. Run `/et pin probe` in game if pins do not show.
+
+## 0.11.1 - Waymarks: nicer Find, nearest first, Alt+click
+
+* **Alt+click the world map** to add a note right where the cursor is (a plain click or a drag still just moves the map).
+* **Nearest first.** Find and My notes now sort by straight-line distance from you, with the distance shown on every row. A Sort button cycles Nearest / Best rank / By zone (notes: Nearest / By map / A to Z). Spots on another continent sort last.
+* **Redesigned windows:** larger two-line rows with a rank icon (bronze to platinum), rank colored by tier, the zone and coordinates on the right, rank chips for professions (All / Master / Artisan / Expert / Journeyman / Apprentice), a proper category list that fits without scrolling, and a search box with a hint.
+
+## 0.11.2 - Waymarks: premade types and your own map icon
+
+* **Premade types** in the note dialog (Farming spot, Good XP, Rare, Herbs/ore, Quest hub, Dungeon, Danger, Trainer, Vendor, Flight path, Boat/zeppelin, Inn, Other). Picking one fills in the name and a matching icon.
+* **Pick any map icon** from a grid (all 22 Evertally icons) for each note; it is what shows on the world map, minimap and lists. Icons travel with Copy / paste (older strings still import).
+
+## 0.12.0 - Debug panel
+
+* `/et debug` opens a debug panel: buttons for Environment, Waymarks, Talk, Quest Compass and Errors, plus **Everything**. The result is shown pre-selected, so Ctrl+C copies it. No more typing probe commands one by one. `/et debug chat` toggles the extra chat messages (also a button in the panel).
+* The Errors button lists any Lua errors that mentioned Evertally since login.
+* The older `/et pin probe`, `/et talk` and `/et taxi` commands still work.
+
+## 0.12.1
+
+* Dropdown menus (premade types, right-click menus) are now solid and drawn on top of the window they open from, with larger text, so the words are easy to read.
+
+## 0.12.2
+
+* Menus size themselves to their longest line, so long entries (like the Waymarks map menu) no longer spill out of the box.
+
+## 0.13.0 - New settings window
+
+* `/et` now opens a larger window with a left menu: **Overview** (every module on a card with an On/Off switch and quick buttons), **General**, one page per module (Pace, Purse, Quest Compass, Talk, Waymarks), **Tracker windows**, **Look and feel**, **Data and help**.
+* **Search box** at the top of the menu: type a word like "gold", "font" or "space" and click a result to jump straight to that setting.
+* Every setting has a plain description. Choices are dropdowns (colors shown in their own color) instead of `< >` arrows.
+* Module pages are generated from each module's options, so future modules appear on their own.
+* Tracker windows: window tabs along the top, name, size and look settings on the left, the row list (scrolls) on the right.
+
+## 0.13.1
+
+* Settings search box shows its "Search settings..." hint; a hint on the Tracker windows page no longer runs off the edge.
+
+## 0.13.2
+
+* Look and feel has a live preview: a sample tracker window that changes as you change fonts, colors, border, row icons and the XP bar.
+
+## 0.14.0 - Auctions module (first step)
+- New module **Auctions** (settings > Auctions, `/et ah`). Evertally's own auction-house prices, written from scratch; it does not use TSM or any other addon's data or code.
+- This first version only finds out what the Forever auction house offers (which calls exist, which events fire) and shows it in the debug panel's new **Auctions** button. Nothing is scanned or saved yet.
+- Best run with the auction house window open.
+
+## 0.15.0 - Auctions: scan and save prices
+- A **Scan prices** button appears on the auction house window. One click reads the whole auction list once (the game allows one full scan every 15 minutes) and saves, per item, the cheapest buyout, a typical price (average of the cheapest 15% for sale) and how many are for sale, with the time of the scan.
+- Read-only: it never buys, bids, posts or cancels, and never scans by itself.
+- `/et ah price <item>` (shift-click an item into the chat line) shows what is saved. The debug panel's Auctions button shows how the last scan went, including sample stacks so the price math can be checked against the auction house.
+- Prices are saved per realm and faction on this PC only.
+
+## 0.15.1 - Auctions: progress and a fallback
+- The Scan prices button shows its progress ("Reading 40%", or "Reading 2,400 items").
+- If the game does not answer the full-list request within 10 seconds (it can be used up by another addon), Evertally reads the list page by page instead, like an empty search. This saves the lowest price and quantity per item; your current auction search results change while it runs.
+- The button tooltip explains this.
+
+## 0.23.1 - hub polish
+- Ledger fills the hub page (taller list and charts). Pace and Purse pages show live numbers. Clearer on/off button, shorter Ledger description in Settings.
+
+## 0.23.0 - the Evertally hub
+- One window for everything, in the game's own window style: a left rail with Home, Quest Compass, Waymarks, Ledger, Talk, Pace, Purse and Settings.
+- Home is a live dashboard (XP and gold per hour, top Ledger suggestion, notes, data health). Module pages explain what the module does, show whether it is on, and open its tools. Ledger and Settings live inside the hub. Every page has a "?" button.
+- Minimap: left-click opens the hub, right-click is the quick menu, Shift-click is still Quest Compass. `/et` opens the hub (`/et settings` goes to Settings, `/et prices` to Ledger).
+
+## 0.22.2 - smarter vendor tooltip
+- Items sold by many vendors now say what kind (e.g. "Trade Goods, sold by 4 vendors, in 2 zones") instead of naming one NPC. A vendor is named only when it is in the zone you are standing in or when only one or two sell it.
+
+## 0.22.1 - UI pieces report
+- Debug panel has a "UI pieces" button listing which native frame templates and textures this client has (groundwork for the new hub window).
+
+## 0.22.0 - click-through suggestions, craft cost in tooltips, WoW icons
+- Click a suggestion card in Ledger > Overview to jump to that recipe on the Crafting page (highlighted); click a recipe row to ask the game to open it in your profession window. Vendor-flip cards open the item in Market.
+- Item tooltips show the crafting cost and rough profit for items your character can craft (option: Ledger > Show crafting cost in tooltips).
+- Evertally now uses the game's own icons by file name (professions, coins, quest marks and more) where they exist; nothing is copied or shipped. Settings > General > Icon style switches back to Evertally's own art.
+
+## 0.21.0 - Ledger learns from you
+- Scan counter is real now: every scan counts, and history keeps a point every half hour for 2 days, every 6 h for 2 weeks, daily after that.
+- Ledger reads auction sale mail (learns the real auction cut), notes what you sell and buy at vendors, learns vendor prices, and reads the recipes your character has learned when you open a profession window. Read-only; nothing is taken, sold or sent.
+- New pages beside Market: Overview (suggestions with confidence), Crafting (profit per craft, range, selling speed), Sales, Learned.
+- Everything is shown as an estimate with a confidence word. Only professions you have are shown. Disenchant value is not in yet (needs a verified odds table).
+
+## 0.20.0 - Ledger, new minimap menu, vendors
+- The auction module is now called **Ledger** (it tracks auction prices and history, and will grow to cover profit and sales).
+- **Minimap button**: click opens a menu with the module names (Quest Compass, Waymarks, Ledger), the pace bar toggle, Settings and Hide. Shift-click still opens Quest Compass directly.
+- **Vendors**: the Ledger detail view has a **Sold by (N)** button listing the vendors that sell the item (from QuestieDB, your faction only); click one to set a map waypoint. Item tooltips get a **Vendor** line with the first vendor and zone.
+- Item names for search now come from QuestieDB first (instant), so searches like "copper ore" work without waiting for the game to load names.
+- The Ledger check report (Debug panel) now lists the profession, merchant and vendor-price calls this client has, which decides how crafting profit and vendor prices can be built.
+
+## 0.19.2 - Search finds items the game has not seen yet
+- The game only knows the name of items it has already seen, so searches such as "copper" missed most items. Evertally now asks the game's item cache for the missing names in the background (about 20 per second while the price tab or window is open) and saves them, so each name is only fetched once. The list caption shows how many are left and results grow as names load.
+- The Auctions check report has an "item name loading" line.
+
+## 0.19.1 - Item icons and names
+- Price tab and window: list rows and the detail header show the item icon and the item name in its quality color. The "Selected item" heading is now "Price details".
+- The item number moved into a hover tooltip on the item name (with the normal item tooltip, which also shows the Evertally Auction line).
+- The Auctions check report prints an "item icons" line so we can verify icons on this client.
+
+## 0.19.0 - Price history window, smoother search
+- **Item price history window**: open it anywhere with `/et prices`, from the minimap button's right-click menu (Item price history...), or from Settings > Auctions (Prices). It is the same screen as the auction-house tab, so you can look up any scanned item's price history, trend and supply without opening the auction house. Paste an item link into the search to find that item.
+- Search is smooth now: item names are read in the background a few hundred per frame, and the list updates a moment after you stop typing. The caption shows progress while names are still loading.
+
+## 0.18.1 - Compact bar from the minimap
+- Right-click the minimap button to **Show compact bar** or **Hide compact bar**.
+
+## 0.18.0 - Compact tracker (Pulse)
+- New default: a thin **compact line** with a speed gauge for XP/hr and gold/hr (time to level shown beside XP). The bar fills as you go faster, with a faint tick at your best this session. A **History graph** style shows the last 10 minutes as bars.
+- Hover the line (or the minimap button) for the full numbers: XP/hr, rolling rate, time and kills to level, gold farmed/spent/net.
+- Settings > General > **Tracker display**: Compact line, Full windows or Minimap only; right-click the line for the same choices. Drag it to move it (unless windows are locked).
+- The minimap button stays a clean icon; its tooltip shows the stats when the full windows are hidden.
+
+## 0.17.1 - Evertally tab polish
+- The tab now covers the whole auction window, with sections, number cards (cheapest, typical, for sale), titled charts and a search placeholder.
+- One Scan prices button, inside the tab (the title-bar button is gone).
+- With only one scan saved, the list shows the highest priced items instead of staying empty.
+
+## 0.17.0 - Auctions: the Evertally tab
+- A new **Evertally** tab sits next to the auction window's own tabs. It holds a Scan prices button with progress, a search box (item name or number), a list of items with their saved price, and a detail view.
+- The detail view shows the cheapest and typical price, number for sale, the 7-day trend, a price history chart with a supply chart under it, and an estimate of how much supply dropped between scans (labelled as an estimate: it includes expired and cancelled auctions, because addons cannot see who buys).
+- With no search text, items that already have history are listed first.
+- Read-only, like the rest of the Auctions module. Picking one of the window's own tabs closes the Evertally tab.
+
+## 0.16.0 - Auctions: tooltips and price history
+- Item tooltips get an **Auction** line with the lowest price from your last scan, the quantity for sale, how old the scan is and (once you have scanned on more than one day) the price change compared with about a week ago. Both parts can be switched off in settings > Auctions.
+- Every scan now adds a point to each item's **price history** (kept per realm and faction, one point at most every 6 hours, 60 days by default; the number of days is a setting).
+- The debug panel's Auctions button now also reports how the auction window's tabs are built, so the Evertally tab can be added safely.

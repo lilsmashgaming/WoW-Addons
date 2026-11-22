@@ -1,0 +1,183 @@
+-- Evertally startup and slash commands.
+local ADDON, ns = ...
+
+local starter = CreateFrame("Frame")
+starter:RegisterEvent("ADDON_LOADED")
+starter:RegisterEvent("PLAYER_LOGIN")
+starter:RegisterEvent("PLAYER_REGEN_DISABLED")
+starter:RegisterEvent("PLAYER_REGEN_ENABLED")
+starter:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" then
+        if arg1 == ADDON then ns:InitDB() end
+    elseif event == "PLAYER_LOGIN" then
+        ns:Start()
+    elseif ns.db then
+        ns.inCombat = (event == "PLAYER_REGEN_DISABLED")
+        ns:UpdateVisibility()
+    end
+end)
+
+function ns:Start()
+    if not ns.db then ns:InitDB() end
+    ns.inCombat = InCombatLockdown and InCombatLockdown() or false
+    ns:InitModules()
+    ns:SyncKnownRows()
+    for _, id in ipairs(ns.moduleOrder) do
+        if ns.modules[id].db.enabled then ns:EnableModule(id, true) end
+    end
+    -- 0.8.1: the Desolace note seeded by 0.8.0 was never verified; remove it once.
+    if not ns.db.notesCleaned then
+        ns.db.notesCleaned = true
+        local list = ns.db.travelNotes or {}
+        for i = #list, 1, -1 do
+            if list[i].text and list[i].text:find("south-west to the cave entrance", 1, true) then table.remove(list, i) end
+        end
+    end
+    ns:BuildWindows()
+    if ns.Minimap then ns.Minimap:Update() end
+    ns.Config:RegisterBlizzardCategory()
+    ns:Print("v" .. ns.version .. " loaded. Type /et for settings.")
+end
+
+---------------------------------------------------------------------
+-- Slash commands
+---------------------------------------------------------------------
+local HELP = {
+    "/et                 open settings",
+    "/et show | hide | toggle    windows on/off",
+    "/et lock | unlock   lock window dragging",
+    "/et reset [xp|gold|all]   reset session data (undo with /et undo)",
+    "/et undo            undo the last reset",
+    "/et new             add a window",
+    "/et quest           Zone Guide: where to quest next + completion (also /et zones, /et compass)",
+    "/et pin [name]      Waymarks: add a note where you stand (/et pin with nothing opens your notes, /et pin find searches trainers & vendors)",
+    "/et next            Quest Compass: the quest tracker that ranks what to do first (/et next pace 0-100, /et next blizzard, /et next debug)",
+    "/et talk            Talk: NPC dialogue box (Space continues / accepts / turns in). Reports what this client supports; /et talk demo previews it",
+    "/et fish            Fishing journal (/et fish gear swaps fishing gear on and off, /et fish save saves what you wear as your fishing gear)",
+    "/et prices          Ledger: item price history window (works anywhere; needs a saved scan)",
+    "/et ah              Ledger: reports what this client's auction house offers (best run with the auction house open)",
+    "/et art             show every texture (check that the art loaded)",
+    "/et note A > B : text   add your own walking directions between two zones; /et notes lists them",
+    "/et why <quest>     show why a quest is offered to you (or not): class, skill, spell and other gates",
+    "/et taxi            open a copyable debug window (flight map, API checks, remembered paths)",
+    "/et dump            print every row's current value (debug aid)",
+    "/et debug           open the debug panel (buttons run the checks, Ctrl+C copies the result); /et debug chat toggles extra chat messages",
+}
+
+local function dump()
+    for _, id in ipairs(ns.rowOrder) do
+        local def = ns.rows[id]
+        if def.module.enabled then
+            local v
+            if def.kind == "bar" then
+                local cur, mx, rested = ns.Safe("bar " .. id, def.bar)
+                v = string.format("%s / %s (rested %s)", tostring(cur), tostring(mx), tostring(rested))
+            else
+                v = ns.Safe("row " .. id, def.get)
+            end
+            print(string.format("  %s: %s", def.label, tostring(v)))
+        end
+    end
+end
+
+SLASH_EVERTALLY1 = "/et"
+SLASH_EVERTALLY2 = "/evertally"
+SlashCmdList["EVERTALLY"] = function(msg)
+    local raw = msg or ""
+    msg = (msg or ""):lower()
+    local cmd, arg = msg:match("^(%S*)%s*(%S*)")
+    local g = ns.db and ns.db.general
+    if not g then return end
+
+    if cmd == "" or cmd == "hub" then
+        if ns.Hub then ns.Hub:Toggle() else ns.Config:Toggle() end
+    elseif cmd == "config" or cmd == "options" or cmd == "settings" then
+        ns.Config:Toggle()
+    elseif cmd == "show" or cmd == "hide" or cmd == "toggle" then
+        if cmd == "toggle" then g.shown = not g.shown else g.shown = (cmd == "show") end
+        ns:UpdateVisibility()
+    elseif cmd == "lock" or cmd == "unlock" then
+        g.locked = (cmd == "lock")
+        ns:Print("Windows " .. (g.locked and "locked." or "unlocked."))
+    elseif cmd == "reset" then
+        local n
+        if arg == "" or arg == "all" then
+            n = ns:ResetAll()
+        else
+            local m = ns:FindModule(arg)
+            if not m then ns:Print("Unknown module: " .. arg); return end
+            n = ns:ResetModules({ m.id })
+        end
+        ns:Print(n > 0 and "Reset. /et undo brings it back." or "Nothing to reset.")
+    elseif cmd == "undo" then
+        ns:Print(ns:Undo() and "Restored the last reset." or "Nothing to undo.")
+    elseif cmd == "zones" or cmd == "zone" or cmd == "quests" or cmd == "quest" or cmd == "compass" then
+        ns.Zones.UI:Toggle()
+    elseif cmd == "pin" or cmd == "pins" or cmd == "handy" or cmd == "waymarks" or cmd == "waymark" then
+        ns.Handy:Command(arg, raw:match("^%s*%S+%s+(.+)$") or "")
+    elseif cmd == "prices" or cmd == "price" or cmd == "history" then
+        if ns.Auction and ns.Auction.OpenWindow then ns.Auction:ToggleWindow() end
+    elseif cmd == "ah" or cmd == "auction" or cmd == "auctions" then
+        ns.Auction:Command(raw:match("^%s*%S+%s*(.*)$") or "")
+    elseif cmd == "fish" or cmd == "fishing" then
+        local F = ns.Fishing
+        if arg:match("^gear") or arg:match("^swap") or arg:match("^equip") then F:Swap()
+        elseif arg:match("^save") then local _, msg = F:SaveSet(); F.Say(msg)
+        elseif ns.Hub then ns.Hub:Open("fishing") end
+    elseif cmd == "safe" then
+        g.off = g.off or {}
+        local what = arg ~= "" and arg or nil
+        local valid = {}
+        for _, k in ipairs(ns.SAFE) do valid[k] = true end
+        if what == "all" then for _, k in ipairs(ns.SAFE) do g.off[k] = true end
+        elseif what == "none" or what == "off" then g.off = {}
+        elseif what and valid[what] then g.off[what] = not g.off[what] or nil
+        elseif what then ns:Print("Unknown switch. Use: " .. table.concat(ns.SAFE, ", ") .. ", all, none"); return end
+        local on = {}
+        for _, k in ipairs(ns.SAFE) do on[#on + 1] = k .. ": " .. (g.off[k] and "|cffff6060OFF|r" or "on") end
+        ns:Print("Safe mode, " .. table.concat(on, ", "))
+        if what then ns:Print("Type /reload to apply. /et safe <name> flips one, /et safe all turns every one off, /et safe none puts them back.") end
+    elseif cmd == "party" or cmd == "sync" then
+        if ns.PartySync then ns.PartySync:Toggle() end
+    elseif cmd == "talk" then
+        ns.Talk:Command(arg)
+    elseif cmd == "next" or cmd == "nextup" or cmd == "tracker" or cmd == "up" then
+        ns.NextUp:Command(raw:match("^%s*%S+%s*(.*)$") or "")
+    elseif cmd == "art" then
+        ns.Art:Preview()
+    elseif cmd == "notes" then
+        ns.Zones.Travel:ListNotes()
+    elseif cmd == "note" then
+        local rest = msg:match("^%S+%s+(.+)$") or ""
+        local del = rest:match("^del%s+(%d+)$")
+        if del then
+            ns:Print(ns.Zones.Travel:DeleteNote(tonumber(del)) and "Note deleted." or "No such note.")
+        else
+            local from, to, text = rest:match("^(.-)%s*>%s*(.-)%s*:%s*(.+)$")
+            if from and from ~= "" and to ~= "" then
+                local n = ns.Zones.Travel:AddNote(from, to, text)
+                ns:Print(("Saved note %d: %s > %s. It shows up in routes between those zones."):format(n, from, to))
+            else
+                ns:Print("Usage: /et note <from zone> > <to zone> : <text>   (e.g. /et note Thunder Bluff > Desolace : south-west cave into Desolace, then west)")
+            end
+        end
+    elseif cmd == "why" then
+        ns.Zones:Why(msg:match("^%S+%s+(.+)$") or "")
+    elseif cmd == "taxi" then
+        ns.Zones.Travel:Dump()
+    elseif cmd == "new" then
+        local d = ns:AddWindow()
+        ns:Print("Added " .. d.name .. ". Open settings > Windows to choose its rows.")
+    elseif cmd == "dump" then
+        dump()
+    elseif cmd == "debug" or cmd == "diag" then
+        if arg == "chat" then
+            g.debug = not g.debug
+            ns:Print("Chat debug messages " .. (g.debug and "on." or "off."))
+        else
+            ns.Debug:Show(arg == "" and "all" or nil)
+        end
+    else
+        for _, line in ipairs(HELP) do print(line) end
+    end
+end

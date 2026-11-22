@@ -1,0 +1,127 @@
+-- Evertally: Disenchanting value for uncommon (green) armor and weapons.
+-- What a disenchant is expected to give, priced from the last auction scan, shown in the item tooltip.
+-- The table is WoW Forever's (by REQUIRED level, not item level): wow-professions.com/forever/disenchanting-guide.
+-- Every number is an estimate: chances are rounded, and the shard share is taken as 5%.
+local ADDON, ns = ...
+local M = ns.Auction
+if not M then return end
+
+local floor = math.floor
+local function safe(v) return not (_G.issecretvalue and issecretvalue(v)) end
+local function money(c) return (ns.Format and ns.Format.Money and ns.Format.Money(c)) or tostring(c) end
+
+-- item numbers of the materials (names are checked in the Ledger debug report)
+local MAT = {
+    strange = 10940, soul = 11083, vision = 11137, dream = 11176, illusion = 16204,
+    lmagic = 10938, gmagic = 10939, lastral = 10998, gastral = 11082, lmystic = 11134, gmystic = 11135,
+    lnether = 11174, gnether = 11175, leternal = 16202, geternal = 16203,
+    sglimmer = 10978, lglimmer = 11084, sglow = 11138, lglow = 11139, sradiant = 11177, lradiant = 11178,
+    sbrill = 14343, lbrill = 14344,
+}
+M.DE_MATS = MAT
+
+-- { from, to, dust, dust low-high, essence, essence low-high, shard }
+local BANDS = {
+    {  1, 10, "strange",  1, 2, "lmagic",   1, 2, nil },
+    { 11, 15, "strange",  2, 3, "gmagic",   1, 2, "sglimmer" },
+    { 16, 20, "strange",  4, 6, "lastral",  1, 2, "sglimmer" },
+    { 21, 25, "soul",     1, 2, "gastral",  1, 2, "lglimmer" },
+    { 26, 30, "soul",     2, 5, "lmystic",  1, 2, "sglow" },
+    { 31, 35, "vision",   1, 2, "gmystic",  1, 2, "lglow" },
+    { 36, 40, "vision",   2, 5, "lnether",  1, 2, "sradiant" },
+    { 41, 45, "dream",    1, 2, "gnether",  1, 2, "lradiant" },
+    { 46, 50, "dream",    2, 5, "leternal", 1, 2, "sbrill" },
+    { 51, 55, "illusion", 1, 2, "geternal", 1, 2, "lbrill" },
+    { 56, 60, "illusion", 2, 5, "geternal", 1, 3, "lbrill" },
+}
+M.DE_BANDS = BANDS
+
+local ARMOR_SHARES  = { dust = 0.75, essence = 0.20, shard = 0.05 }
+local WEAPON_SHARES = { dust = 0.20, essence = 0.75, shard = 0.05 }
+
+-- what the game says about an item: quality, required level, armor(4) or weapon(2); nil when unknown or not disenchantable
+function M:DEFacts(itemID)
+    if not (C_Item and C_Item.GetItemInfo) then return nil end
+    local ok, name, _, q, _, minLevel, _, _, _, _, _, _, classID = pcall(C_Item.GetItemInfo, itemID)
+    if not ok or not name then return nil end
+    if not (type(q) == "number" and safe(q) and type(minLevel) == "number" and safe(minLevel) and type(classID) == "number" and safe(classID)) then return nil end
+    if q ~= 2 then return nil end                        -- green items only
+    if classID ~= 4 and classID ~= 2 then return nil end -- armor or weapon
+    return { level = minLevel, weapon = classID == 2 }
+end
+
+local function band(level)
+    for _, b in ipairs(BANDS) do if level >= b[1] and level <= b[2] then return b end end
+    if level > 60 then return BANDS[#BANDS] end
+    return nil
+end
+
+-- price of one material from the last scan (the cheapest listing), or nil
+local function matPrice(self, id)
+    local lo = self:GetPrice(id)
+    if lo and lo > 0 then return lo end
+end
+
+-- returns a table { gross, parts = { {id, share, lo, hi, price} }, unpriced } or nil
+function M:Disenchant(itemID)
+    local f = self:DEFacts(itemID)
+    if not f then return nil end
+    local b = band(f.level)
+    if not b then return nil end
+    local sh = f.weapon and WEAPON_SHARES or ARMOR_SHARES
+    local rows = {
+        { id = MAT[b[3]], share = sh.dust,    lo = b[4], hi = b[5] },
+        { id = MAT[b[6]], share = sh.essence, lo = b[7], hi = b[8] },
+    }
+    if b[9] then rows[#rows + 1] = { id = MAT[b[9]], share = sh.shard, lo = 1, hi = 1 } end
+    local gross, unpriced = 0, 0
+    for _, r in ipairs(rows) do
+        r.price = matPrice(self, r.id)
+        if r.price then gross = gross + r.share * (r.lo + r.hi) / 2 * r.price else unpriced = unpriced + 1 end
+    end
+    return { gross = gross, parts = rows, unpriced = unpriced, level = f.level, weapon = f.weapon }
+end
+
+local function qty(r) return r.lo == r.hi and tostring(r.lo) or (r.lo .. "-" .. r.hi) end
+local function matName(self, id)
+    return (self.ItemName and self:ItemName(id)) or ("item " .. id)
+end
+
+
+function M:DisenchantLines(tooltip, itemID, lo)
+    local d = self:Disenchant(itemID)
+    if not d then return end
+    local shift = IsShiftKeyDown and IsShiftKeyDown()
+    if d.gross <= 0 then
+        tooltip:AddLine("|cffb48cffDisenchant|r  |cff8a8a94scan the auction house to price the materials|r")
+        return
+    end
+    local net = floor(d.gross * (1 - self:Cut()))
+    local flag = d.unpriced > 0 and "|cff8a8a94 (some unpriced)|r" or ""
+    local right = "|cff9a9aa5" .. money(net) .. " after the cut|r"
+    if lo and lo > 0 then
+        local selling = floor(lo * (1 - self:Cut()))
+        if net > selling then right = "|cff73d98cbeats selling by " .. money(net - selling) .. "|r"
+        elseif net < selling then right = "|cffe8b34fselling beats it by " .. money(selling - net) .. "|r" end
+    end
+    tooltip:AddDoubleLine("|cffb48cffDisenchant|r  " .. money(floor(d.gross)) .. flag, right)
+    if shift then
+        for _, r in ipairs(d.parts) do
+            tooltip:AddDoubleLine(("  |cff9a9aa5%d%%|r %s x%s"):format(floor(r.share * 100 + 0.5), matName(self, r.id), qty(r)),
+                r.price and ("|cff9a9aa5" .. money(r.price) .. " each|r") or "|cff8a8a94not scanned|r")
+        end
+        tooltip:AddLine("|cff8a8a94An estimate from the chances and your last scan, not a promise.|r")
+    end
+end
+
+-- a list for the Ledger debug report: are these really the materials we think they are?
+function M:DEReport()
+    local out, order = {}, {}
+    for k, id in pairs(MAT) do order[#order + 1] = { k, id } end
+    table.sort(order, function(a, b) return a[2] < b[2] end)
+    for _, e in ipairs(order) do
+        local lo = self:GetPrice(e[2])
+        out[#out + 1] = ("  %s = %d  %s  %s"):format(e[1], e[2], matName(self, e[2]), lo and money(lo) or "not scanned")
+    end
+    return out
+end

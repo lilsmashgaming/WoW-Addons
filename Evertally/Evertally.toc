@@ -1,0 +1,50 @@
+## Interface: 16001
+## Title: Evertally
+## Notes: Pace, purse, quest route, waymarks, fishing and auction tools for WoW: Forever. Each part is a module you can turn off.
+## Author: lilsmashgaming
+## Category: Miscellaneous
+## IconTexture: Interface\Icons\INV_Misc_Compass_01
+## X-License: MIT
+## OptionalDeps: QuestieDB, Questie, TomTom
+## Version: 0.29.1
+## SavedVariables: EvertallyDB
+## SavedVariablesPerCharacter: EvertallyCharDB
+
+Core.lua
+Util.lua
+Art.lua
+Clock.lua
+Widgets.lua
+Menu.lua
+Window.lua
+Config.lua
+Modules\Pace.lua
+Modules\Purse.lua
+Modules\Crafting.lua
+Modules\Gathering.lua
+Modules\Zones.lua
+Modules\NpcSheet.lua
+Modules\Talk.lua
+Modules\NextUp.lua
+Modules\PartySync.lua
+Modules\Handy.lua
+Modules\Fishing.lua
+Modules\Auction.lua
+Modules\AuctionTab.lua
+Modules\LedgerData.lua
+Modules\LedgerPages.lua
+Modules\LedgerBags.lua
+Modules\LedgerEnchant.lua
+Modules\LedgerInventory.lua
+Modules\LedgerMine.lua
+Travel.lua
+ZonesUI.lua
+HandyUI.lua
+Minimap.lua
+Pulse.lua
+FishingUI.lua
+ProfUI.lua
+Hub.lua
+PvP.lua
+Debug.lua
+Init.lua

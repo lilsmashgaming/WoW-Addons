@@ -1,0 +1,1132 @@
+-- Zone Guide (module id "zones"): where-to-quest guide and quest-completion tracker built on QuestieDB's public API.
+-- Nothing is bundled: quest, NPC and zone data are read at runtime from the QuestieDB addon
+-- (installed together with Questie). Without it this module just says so.
+--
+-- What it answers:  "which zones suit my level?", "what can I still do here?", "where is it?",
+-- "how much of this zone have I finished?".  Completion comes from the game client itself.
+local ADDON, ns = ...
+local floor, max, min, abs = math.floor, math.max, math.min, math.abs
+
+local M = ns:NewModule("zones", "Zone Guide", {
+    short = "Zones",
+    alias = { "zones", "zone", "quests", "atlas", "compass", "quest" },
+    noSession = true,
+    defaults = {
+        listFilter = "fit",     -- fit | progress | almost | all | dungeons | class
+        sort = "level",         -- level | nearest
+        hideTrivial = true,     -- hide grey quests from "available"
+        showFuture = false,     -- show locked quests that are far above your level
+        openMap = true,         -- open the world map when a waypoint is set
+    },
+    options = {
+        { type = "cycle", key = "listFilter", label = "Zone list shows", choices = {
+            { "fit", "Best for me" }, { "progress", "In progress" },
+            { "almost", "Closest to 100%" }, { "all", "All zones" }, { "dungeons", "Dungeons" }, { "class", "Class & professions" } } },
+        { type = "cycle", key = "sort", label = "Sort quests", choices = {
+            { "level", "By level" }, { "nearest", "Nearest first" } } },
+        { type = "check", key = "showFuture", label = "Show locked quests far above my level" },
+        { type = "check", key = "hideTrivial", label = "Hide grey (trivial) quests from Available" },
+        { type = "check", key = "openMap", label = "Open the world map when I set a waypoint" },
+    },
+})
+ns.Zones = M
+
+-- QuestSort ids (negative zoneOrSort): class quests and profession-type quests
+local CATEGORY = {
+    [-81] = { "class", "WARRIOR", "Warrior" }, [-141] = { "class", "PALADIN", "Paladin" },
+    [-261] = { "class", "HUNTER", "Hunter" }, [-162] = { "class", "ROGUE", "Rogue" },
+    [-262] = { "class", "PRIEST", "Priest" }, [-82] = { "class", "SHAMAN", "Shaman" },
+    [-161] = { "class", "MAGE", "Mage" }, [-61] = { "class", "WARLOCK", "Warlock" },
+    [-263] = { "class", "DRUID", "Druid" },
+    [-121] = { "profession", nil, "Blacksmithing", 164 }, [-181] = { "profession", nil, "Alchemy", 171 },
+    [-182] = { "profession", nil, "Leatherworking", 165 }, [-201] = { "profession", nil, "Engineering", 202 },
+    [-264] = { "profession", nil, "Tailoring", 197 }, [-24] = { "profession", nil, "Herbalism", 182 },
+    [-101] = { "profession", nil, "Fishing", 356 }, [-304] = { "profession", nil, "Cooking", 185 },
+    [-324] = { "profession", nil, "First Aid", 129 }, [-398] = { "profession", nil, "Riding" },
+}
+
+local FIELDS = { "name", "startedBy", "finishedBy", "requiredLevel", "questLevel", "requiredRaces",
+    "requiredClasses", "preQuestGroup", "preQuestSingle", "zoneOrSort", "requiredSkill", "specialFlags",
+    "exclusiveTo", "nextQuestInChain", "requiredMinRep" }
+-- newer QuestieDB versions also carry these gates; used when present
+local FIELDS_EXT = { "name", "startedBy", "finishedBy", "requiredLevel", "questLevel", "requiredRaces",
+    "requiredClasses", "preQuestGroup", "preQuestSingle", "zoneOrSort", "requiredSkill", "specialFlags",
+    "exclusiveTo", "nextQuestInChain", "requiredMinRep", "requiredSpell", "requiredSpecialization",
+    "requiredMaxLevel", "availableUntilCompleted", "parentQuest", "requiredMaxRep" }
+
+local SKILL_NAMES = { [171] = "Alchemy", [164] = "Blacksmithing", [333] = "Enchanting", [202] = "Engineering",
+    [182] = "Herbalism", [165] = "Leatherworking", [186] = "Mining", [393] = "Skinning", [197] = "Tailoring",
+    [185] = "Cooking", [129] = "First Aid", [356] = "Fishing", [755] = "Jewelcrafting", [773] = "Inscription",
+    [762] = "Riding" }
+
+---------------------------------------------------------------------
+-- Provider (QuestieDB)
+---------------------------------------------------------------------
+function M:Provider()
+    local lib = _G.LibQuestieDB
+    if not (lib and lib.Quest and lib.Npc and lib.Quest.GetAll and lib.Quest.GetAllIds) then
+        return nil, "Zones needs the QuestieDB addon (it comes with Questie). Install it and /reload."
+    end
+    if lib.RequireContract then
+        local ok, msg = lib.RequireContract(3)
+        if not ok then return nil, "QuestieDB is out of date: " .. tostring(msg) end
+    end
+    return lib
+end
+
+local function loadTable(v)
+    if type(v) == "table" then return v end
+    if type(v) ~= "string" then return {} end
+    local loader = loadstring or load
+    local fn = loader(v, "=questiedb", "t", {})        -- data only: no access to game functions or globals
+    if not fn then return {} end
+    if setfenv then pcall(setfenv, fn, {}) end
+    local ok, t = pcall(fn)
+    return (ok and type(t) == "table") and t or {}
+end
+
+local function merged(a, b)
+    local out = {}
+    for k, v in pairs(loadTable(a)) do out[k] = v end
+    for k, v in pairs(loadTable(b)) do out[k] = v end
+    return out
+end
+
+local function hasBit(mask, bit)
+    if not mask or mask == 0 then return true end
+    if not bit or bit == 0 then return false end
+    return floor(mask / bit) % 2 == 1        -- exact for doubles; avoids 32-bit bit ops
+end
+
+---------------------------------------------------------------------
+-- Index (built once, lazily): quests grouped by zone
+---------------------------------------------------------------------
+function M:BuildIndex()
+    if self.index then return self.index end
+    local lib, why = self:Provider()
+    if not lib then
+        self.indexError = why
+        return nil
+    end
+    self.indexError = nil
+
+    local zoneDB
+    pcall(function() zoneDB = lib.Support.Get("ZoneDB") end)
+    local priv = (zoneDB and zoneDB.private) or {}
+    local parents = merged(priv.subZoneToParentZone, priv.subZoneToParentZoneOverride)
+    local areaToMap = merged(priv.areaIdToUiMapId, priv.areaIdToUiMapIdOverride)
+    local mapToArea = merged(priv.uiMapIdToAreaId, priv.uiMapIdToAreaIdOverride)
+    local dungeons = type(priv.dungeons) == "table" and priv.dungeons or {}
+
+    local function root(z)
+        for _ = 1, 4 do
+            local p = parents[z]
+            if not p or p == z then break end
+            z = p
+        end
+        return z
+    end
+
+    -- maps the client reports (cities, small maps) that the reverse table lacks: derive from area -> map
+    for area, map in pairs(areaToMap) do
+        if map and map > 0 then
+            local cur = mapToArea[map]
+            if not cur then mapToArea[map] = area
+            elseif cur ~= area and root(area) == area and root(cur) ~= cur then mapToArea[map] = area end
+        end
+    end
+
+    local Q = lib.Quest
+    local quests, byZone, byId = {}, {}, {}
+    local allIds = Q.GetAllIds()
+    local fields = FIELDS
+    if allIds[1] and pcall(Q.GetAll, allIds[1], FIELDS_EXT) then fields = FIELDS_EXT end
+    for _, id in ipairs(allIds) do
+        local v = Q.GetAll(id, fields)
+        if v then
+            local z = v[10]
+            local rec = {
+                id = id, name = v[1] or ("Quest " .. id), start = v[2], finish = v[3],
+                minLvl = v[4] or 0, lvl = v[5] or 0, races = v[6] or 0, classes = v[7] or 0,
+                preG = v[8], preS = v[9], skill = v[11], flags = v[12] or 0,
+                excl = v[13], nextChain = v[14], rep = v[15],
+                spell = v[16], spec = v[17], maxLvl = v[18], untilDone = v[19], parent = v[20], maxRep = v[21],
+            }
+            rec.repeatable = (rec.flags % 2 == 1)
+            if rec.lvl <= 0 then rec.lvl = rec.minLvl end
+            byId[id] = rec
+            local group
+            if z and z > 0 then
+                group = dungeons[z] and z or root(z)
+            elseif z and CATEGORY[z] then
+                group = z
+            end
+            if group then
+                rec.zone = group
+                local list = byZone[group]
+                if not list then list = {}; byZone[group] = list end
+                list[#list + 1] = rec
+            end
+            quests[#quests + 1] = rec
+        end
+    end
+
+    -- reverse chain links: a quest that some other quest names as "next in chain" comes after it, even when its own
+    -- prerequisite field is empty in the data
+    local prevOf = {}
+    for _, rec in ipairs(quests) do
+        local nx = rec.nextChain
+        if nx and nx > 0 and nx ~= rec.id and byId[nx] and not rec.repeatable then
+            local l = prevOf[nx]; if not l then l = {}; prevOf[nx] = l end
+            l[#l + 1] = rec.id
+        end
+    end
+
+    self.index = { quests = quests, byZone = byZone, byId = byId, prevOf = prevOf, dungeons = dungeons,
+        areaToMap = areaToMap, mapToArea = mapToArea, parents = parents, root = root, lib = lib }
+    self.dirty = true
+    return self.index
+end
+
+---------------------------------------------------------------------
+-- Player profile + client state
+---------------------------------------------------------------------
+function M:Profile()
+    local lib = self.index and self.index.lib or _G.LibQuestieDB
+    local _, _, raceID = UnitRace("player")
+    local _, classFile, classID = UnitClass("player")
+    local faction = UnitFactionGroup and UnitFactionGroup("player") or "Alliance"
+    local P = { level = UnitLevel("player") or 1, faction = (faction == "Horde") and "H" or "A", classFile = classFile }
+    local masks = lib and lib.Enum and lib.Enum.raceMaskById
+    P.raceMask = (masks and masks[raceID]) or (2 ^ ((raceID or 1) - 1))
+    local ck = lib and lib.Enum and lib.Enum.classKeys
+    P.classMask = (ck and ck[classFile]) or (2 ^ ((classID or 1) - 1))
+    P.skills = M.ReadSkills()
+    return P
+end
+
+-- Professions (and secondary skills) you have: { [skillLineId] = rank }, or nil when the client won't say.
+function M.ReadSkills()
+    local skills, haveApi
+    pcall(function()
+        if GetProfessions and GetProfessionInfo then
+            haveApi = true
+            skills = {}
+            for _, idx in pairs({ GetProfessions() }) do
+                if idx then
+                    local _, _, rank, _, _, _, line = GetProfessionInfo(idx)
+                    if line then skills[line] = rank or 1 end
+                end
+            end
+        end
+    end)
+    if not (skills and next(skills)) then
+        pcall(function()
+            if GetNumSkillLines and GetSkillLineInfo then
+                haveApi = true
+                local byName = {}
+                for id, name in pairs(SKILL_NAMES) do byName[name] = id end
+                skills = skills or {}
+                for i = 1, GetNumSkillLines() do
+                    local name, isHeader, _, rank = GetSkillLineInfo(i)
+                    if name and not isHeader and byName[name] then skills[byName[name]] = rank or 1 end
+                end
+            end
+        end)
+    end
+    if haveApi then return skills or {} end
+    return nil          -- the client has no way to tell us; callers then stay cautious instead of hiding
+end
+
+local function spellKnown(id)
+    local known
+    if IsPlayerSpell then
+        local ok, r = pcall(IsPlayerSpell, id)
+        if ok then known = r and true or false end
+    end
+    if known == nil and IsSpellKnown then
+        local ok, r = pcall(IsSpellKnown, id)
+        if ok then known = r and true or false end
+    end
+    return known            -- nil = the client can't tell us
+end
+
+local function repValue(faction)
+    if GetFactionInfoByID then
+        local ok, name, _, _, _, _, value = pcall(GetFactionInfoByID, faction)
+        if ok and name then return value, name end
+    end
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+        local ok, d = pcall(C_Reputation.GetFactionDataByID, faction)
+        if ok and type(d) == "table" and d.name then
+            return d.currentStanding or d.earnedValue, d.name
+        end
+    end
+    return nil
+end
+
+local function isCompleted(id)
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local ok, r = pcall(C_QuestLog.IsQuestFlaggedCompleted, id)
+        if ok then return r and true or false end
+    end
+    if IsQuestFlaggedCompleted then
+        local ok, r = pcall(IsQuestFlaggedCompleted, id)
+        if ok then return r and true or false end
+    end
+    return false
+end
+
+local function readLog()
+    local set = {}
+    pcall(function()
+        if C_QuestLog and C_QuestLog.GetNumQuestLogEntries then
+            local n = C_QuestLog.GetNumQuestLogEntries()
+            for i = 1, n do
+                local info = C_QuestLog.GetInfo(i)
+                if info and not info.isHeader and info.questID then set[info.questID] = true end
+            end
+        end
+    end)
+    return set
+end
+
+-- Green/trivial range: use the client's number when it exists.
+local function greenRange(level)
+    local ok, lo = pcall(function()
+        if C_QuestLog and C_QuestLog.GetTrivialRange then return (C_QuestLog.GetTrivialRange()) end
+        if GetQuestGreenRange then return GetQuestGreenRange() end
+    end)
+    if ok and type(lo) == "number" and lo > 0 then return lo end
+    if level < 6 then return 0 end
+    if level < 40 then return 6 end
+    return 8
+end
+
+---------------------------------------------------------------------
+-- Quest state
+---------------------------------------------------------------------
+local npcFriendCache = {}
+local function starterOK(rec, P, lib)
+    local c = rec.start and rec.start[1]
+    if not c or #c == 0 then return true end        -- object/item/area starts: assume fine
+    for _, npc in ipairs(c) do
+        local f = npcFriendCache[npc]
+        if f == nil then
+            local ok, v = pcall(lib.Npc.Get, npc, "friendlyToFaction")
+            f = ok and (v or false) or false
+            npcFriendCache[npc] = f
+        end
+        if f and f:find(P.faction, 1, true) then return true end
+    end
+    return false
+end
+
+-- returns state, reason
+-- states: done | log | available | locked | other (not for this character) | skip (repeatable)
+function M:State(rec, P, done, inLog)
+    if rec.repeatable then return "skip" end
+    if not hasBit(rec.races, P.raceMask) or not hasBit(rec.classes, P.classMask) then return "other" end
+    if done[rec.id] then return "done" end
+    if inLog[rec.id] then return "log" end
+    local ix = self.index
+    -- gates that make a quest not (or no longer) yours
+    if rec.flags and floor(rec.flags / 2) % 2 == 1 then return "other" end            -- needs a world event
+    if rec.maxLvl and rec.maxLvl > 0 and P.level > rec.maxLvl then return "other" end
+    if rec.untilDone and rec.untilDone > 0 and done[rec.untilDone] then return "other" end
+    if rec.spell and rec.spell > 0 and spellKnown(rec.spell) == false then return "other" end
+    if rec.skill and type(rec.skill) == "table" and rec.skill[1] and P.skills and not P.skills[rec.skill[1]] then
+        return "other"                                    -- a profession you don't have
+    end
+    if rec.maxRep and type(rec.maxRep) == "table" and rec.maxRep[1] then
+        local have = repValue(rec.maxRep[1])
+        if have and have >= (rec.maxRep[2] or 1e9) then return "other" end
+    end
+    if rec.excl then
+        for _, q in ipairs(rec.excl) do
+            if done[q] or inLog[q] then return "other" end
+        end
+    end
+    if rec.nextChain and rec.nextChain > 0 and (done[rec.nextChain] or inLog[rec.nextChain]) then return "other" end
+    if not starterOK(rec, P, ix.lib) then return "other" end
+
+    if rec.preG then
+        for _, q in ipairs(rec.preG) do
+            if not done[q] then
+                local pr = ix.byId[q]
+                return "locked", "after: " .. (pr and pr.name or ("quest " .. q))
+            end
+        end
+    end
+    if rec.preS and #rec.preS > 0 then
+        local ok = false
+        for _, q in ipairs(rec.preS) do
+            if done[q] then ok = true break end
+        end
+        if not ok then
+            local pr = ix.byId[rec.preS[1]]
+            return "locked", "after: " .. (pr and pr.name or ("quest " .. rec.preS[1]))
+        end
+    end
+    local prev = ix.prevOf and ix.prevOf[rec.id]
+    if prev and not (rec.preS and #rec.preS > 0) and not (rec.preG and #rec.preG > 0) then
+        local any, ok = false, false
+        for _, q in ipairs(prev) do
+            local pr = ix.byId[q]
+            if pr and hasBit(pr.races, P.raceMask) and hasBit(pr.classes, P.classMask) then
+                any = true
+                if done[q] then ok = true break end
+            end
+        end
+        if any and not ok then
+            local pr = ix.byId[prev[1]]
+            return "locked", "after: " .. (pr and pr.name or ("quest " .. prev[1]))
+        end
+    end
+    if rec.parent and rec.parent > 0 and not (inLog[rec.parent] or done[rec.parent]) then
+        local pr = ix.byId[rec.parent]
+        return "locked", "start: " .. (pr and pr.name or ("quest " .. rec.parent))
+    end
+    if P.level < rec.minLvl then return "locked", "needs level " .. rec.minLvl end
+    if rec.skill and type(rec.skill) == "table" and rec.skill[1] then
+        local have = P.skills and P.skills[rec.skill[1]]
+        local need = rec.skill[2] or 1
+        local nm = SKILL_NAMES[rec.skill[1]] or "profession"
+        if have and have < need then return "locked", string.format("needs %s %d (you have %d)", nm, need, have) end
+        if not P.skills then return "locked", "needs " .. nm .. " " .. need end
+    end
+    if rec.spec and rec.spec > 0 then return "locked", "needs a profession specialization" end
+    if rec.rep and type(rec.rep) == "table" and rec.rep[1] then
+        local have, name = repValue(rec.rep[1])
+        if have and have < (rec.rep[2] or 0) then
+            return "locked", "needs reputation with " .. (name or ("faction " .. rec.rep[1]))
+        end
+    end
+    return "available"
+end
+
+-- Colour class of a quest relative to the player: red/orange/yellow/green/grey
+function M.Difficulty(qlvl, level)
+    local d = qlvl - level
+    if d >= 5 then return "red" end
+    if d >= 3 then return "orange" end
+    if d >= -2 then return "yellow" end
+    if d >= -greenRange(level) then return "green" end
+    return "grey"
+end
+
+---------------------------------------------------------------------
+-- Zone statistics (recomputed lazily when the client state changed)
+---------------------------------------------------------------------
+-- Completion tiers (a zone needs at least 3 quests to earn one)
+M.TIERS = {
+    { 0.25, "Bronze", { 0.80, 0.50, 0.20 } }, { 0.50, "Silver", { 0.75, 0.75, 0.80 } },
+    { 0.75, "Gold", { 1.00, 0.82, 0.00 } }, { 1.00, "Platinum", { 0.55, 0.90, 1.00 } },
+}
+function M.TierIndex(pct, total)
+    if not total or total < 3 then return 0 end
+    local idx = 0
+    for i, t in ipairs(M.TIERS) do if pct >= t[1] - 1e-9 then idx = i end end
+    return idx
+end
+
+local function percentile(sorted, p)
+    if #sorted == 0 then return 0 end
+    return sorted[max(1, min(#sorted, floor(#sorted * p + 0.5)))]
+end
+
+-- Fire a celebration when a zone crosses into a higher tier. The first pass only records
+-- where you already are, so existing progress doesn't spam you.
+function M:CheckMilestones(list)
+    local c = self.char
+    local seeded = c.seeded
+    for _, s in ipairs(list) do
+        if not s.enemy and not s.dungeon then
+            local old = c.tiers[s.zone] or 0
+            if s.tier > old then
+                c.tiers[s.zone] = s.tier
+                if seeded and self.armed and self.OnMilestone then self:OnMilestone(s, s.tier) end
+            end
+        end
+    end
+    c.seeded = true
+    self.armed = false
+end
+
+-- A turn-in is the only thing that arms celebrations, so a login that reads the quest log
+-- late can never fire a pile of old milestones.
+function M:OnTurnIn()
+    self.armed = true
+    self.doneDirty = true
+    self:Invalidate()
+    if C_Timer and C_Timer.After then
+        C_Timer.After(2.2, function() if M.enabled then M:Stats() end end)
+    end
+end
+
+-- Totals for the trophy line: tiers earned and overall completion across regular zones.
+function M:Trophies()
+    local stats = self:Stats()
+    if not stats then return nil end
+    local t = { tiers = { 0, 0, 0, 0 }, zones = 0, done = 0, total = 0 }
+    for _, s in ipairs(self.statList) do
+        if not s.category and not s.dungeon and not s.enemy and s.total >= 3 then
+            t.zones = t.zones + 1
+            t.done, t.total = t.done + s.done, t.total + s.total
+            for i = 1, s.tier do t.tiers[i] = t.tiers[i] + 1 end
+        end
+    end
+    return t
+end
+
+function M:SetSkipped(id, flag)
+    self.char.skipped[id] = flag or nil
+    self.dirty = true
+end
+
+-- Quests you have completed. One pass over every quest is the single costliest thing the Compass does, and the answer only
+-- changes when you hand a quest in, so it is kept and rebuilt after a turn-in (or when asked).
+function M:DoneSet(ix)
+    if self.doneSet and not self.doneDirty then return self.doneSet end
+    local done = {}
+    local ok = pcall(function()
+        local f = C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs
+        if f then
+            for _, id in ipairs(f()) do done[id] = true end
+        else
+            error("no bulk call")
+        end
+    end)
+    if not ok then
+        done = {}
+        for _, rec in ipairs(ix.quests) do
+            if isCompleted(rec.id) then done[rec.id] = true end
+        end
+    end
+    self.doneSet, self.doneDirty = done, false
+    return done
+end
+
+-- Quest-log updates also fire for every kill that moves an objective. Only a change in WHICH quests you hold
+-- matters here, so compare a cheap signature and ignore the rest.
+function M:OnLogUpdate()
+    local n, sum = 0, 0
+    for id in pairs(readLog()) do n = n + 1; sum = sum + id end
+    local sig = n .. ":" .. sum
+    if sig ~= self.logSig then
+        self.logSig = sig
+        self:Invalidate()
+    end
+end
+
+function M:ComputeStats()
+    local ix = self:BuildIndex()
+    if not ix then return nil end
+    local P = self:Profile()
+    self.char.skipped = self.char.skipped or {}
+    self.char.tiers = self.char.tiers or {}
+    local inLog = readLog()
+    local done = self:DoneSet(ix)
+    local stats, list = {}, {}
+    for zone, quests in pairs(ix.byZone) do
+        local s = { zone = zone, done = 0, log = 0, avail = 0, locked = 0, fit = 0, good = 0, ready = 0, lv = {}, states = {},
+                    rlo = nil, rhi = nil,
+                    friendly = 0, hostile = 0 }
+        for _, rec in ipairs(quests) do
+            local c = rec.start and rec.start[1]
+            if c and #c > 0 and not rec.repeatable then
+                if starterOK(rec, P, ix.lib) then s.friendly = s.friendly + 1 else s.hostile = s.hostile + 1 end
+            end
+            local st, why = self:State(rec, P, done, inLog)
+            if st ~= "done" and st ~= "log" and st ~= "skip" and st ~= "other" and self.char.skipped[rec.id] then
+                st = "skipped"
+            end
+            s.states[rec.id] = { st, why }
+            if st == "done" then s.done = s.done + 1
+            elseif st == "log" then s.log = s.log + 1
+            elseif st == "available" then
+                s.avail = s.avail + 1
+                local c = M.Difficulty(rec.lvl, P.level)
+                if c == "yellow" then s.fit = s.fit + 1
+                elseif c == "orange" then s.fit = s.fit + 0.75
+                elseif c == "green" then s.fit = s.fit + 0.35 end
+                if c ~= "grey" then
+                    s.ready = s.ready + 1
+                    s.rlo = s.rlo and min(s.rlo, rec.lvl) or rec.lvl
+                    s.rhi = s.rhi and max(s.rhi, rec.lvl) or rec.lvl
+                    if c == "yellow" or c == "orange" then s.good = s.good + 1 end
+                end
+            elseif st == "locked" then s.locked = s.locked + 1
+            elseif st == "skipped" then s.skipped = (s.skipped or 0) + 1 end
+            if st == "done" or st == "log" or st == "available" or st == "locked" then
+                s.lv[#s.lv + 1] = rec.lvl
+            end
+        end
+        s.total = s.done + s.log + s.avail + s.locked
+        if s.total > 0 then
+            table.sort(s.lv)
+            s.lo, s.hi = percentile(s.lv, 0.2), percentile(s.lv, 0.8)
+            s.pct = s.done / s.total
+            s.tier = M.TierIndex(s.pct, s.total)
+            s.dungeon = ix.dungeons[zone] and true or false
+            s.category = CATEGORY[zone] and CATEGORY[zone][1] or nil
+            -- zone mostly run by the other faction: keep it out of "good for you" lists
+            local g = s.friendly + s.hostile
+            s.enemy = (not s.category) and (g >= 5) and (s.hostile / g > 0.7) or false
+            s.name = self:ZoneName(zone)
+            stats[zone] = s
+            list[#list + 1] = s
+        end
+    end
+    self.stats, self.statList, self.profile = stats, list, P
+    self.dirty = false
+    self:CheckMilestones(list)
+    self.computedAt = GetTime()
+    return stats
+end
+
+function M:Stats()
+    if not self.index and not self:BuildIndex() then return nil end
+    if not self.stats or (self.dirty and (GetTime() - (self.computedAt or 0)) > 2) then
+        ns.Perf.Run("Compass stats", self.ComputeStats, self)      -- throttled: quest-log events fire in bursts
+    end
+    return self.stats
+end
+
+local zoneNames
+function M:ZoneName(zone)
+    local cat = CATEGORY[zone]
+    if cat then return (cat[1] == "class") and (cat[3] .. " class quests") or cat[3] end
+    local d = self.index and self.index.dungeons[zone]
+    if d and d[1] then return d[1] end
+    local n
+    pcall(function()
+        if C_Map and C_Map.GetAreaInfo then n = C_Map.GetAreaInfo(zone) end
+    end)
+    if n and n ~= "" then return n end
+    if not zoneNames then
+        zoneNames = {}
+        local lib = self.index and self.index.lib
+        local enum = lib and lib.Enum and lib.Enum.zoneIDs
+        for k, v in pairs(enum or {}) do
+            if not zoneNames[v] then
+                local pretty = k:lower():gsub("_", " "):gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b end)
+                zoneNames[v] = pretty
+            end
+        end
+    end
+    return zoneNames[zone] or ("Zone " .. zone)
+end
+
+
+---------------------------------------------------------------------
+-- Advice: why one zone beats another (plain words, from numbers the player can check)
+--   score = quests you can do now (weighted by how well they fit your level)
+--         + 1.5 for every quest already in your log in that zone
+--         - 0.35 for every minute of travel from where you stand (when a route is known)
+---------------------------------------------------------------------
+local LOG_WEIGHT, MIN_PENALTY = 1.5, 0.35
+
+-- the zone's first stop: where most of your open quests start or finish
+function M:FirstHub(zone)
+    local groups = self:ZoneQuests(zone)
+    if not groups then return nil end
+    local count, best, bestN = {}, nil, 0
+    local function add(list)
+        for _, e in ipairs(list) do
+            local loc = e.loc
+            if loc and loc.npc and loc.x then
+                local key = loc.npc .. ":" .. tostring(loc.area or 0)
+                local c = (count[key] or 0) + 1
+                count[key] = c
+                if c > bestN then best, bestN = loc, c end
+            end
+        end
+    end
+    add(groups.available); add(groups.log)
+    return best
+end
+
+-- { min = minutes or nil, kind = "here" | "fly" | "walk" | "boat" | "unknown" }
+function M:TravelEstimate(zone)
+    self.travelCache = self.travelCache or {}
+    local here = self:CurrentZone()
+    local key = tostring(zone) .. ":" .. tostring(here)
+    local c = self.travelCache[key]
+    if c and (GetTime() - c.t) < 45 then return c end
+    local res = { t = GetTime(), kind = "unknown" }
+    if here and here == zone then
+        res.min, res.kind = 0, "here"
+    elseif self.Travel then
+        local hub = self:FirstHub(zone)
+        if hub then
+            local ok, route = pcall(self.Travel.Route, self.Travel, zone, hub)
+            if ok and type(route) == "table" and route.total then
+                res.min = route.total
+                local fly, boat = false, false
+                for _, st in ipairs(route.steps or {}) do
+                    if st.kind == "fly" then fly = true elseif st.kind == "boat" or st.kind == "zeppelin" then boat = true end
+                end
+                res.kind = fly and "fly" or (boat and "boat" or "walk")
+            end
+        end
+    end
+    self.travelCache[key] = res
+    return res
+end
+
+local function minutesText(m)
+    if m < 1 then return "under a minute" end
+    return "about " .. floor(m + 0.5) .. " min"
+end
+M.MinutesText = minutesText
+
+-- fills s.score, s.travel and s.pros / s.cons (lists of short sentences)
+function M:Advice(s)
+    local P = self.profile or self:Profile()
+    local tr = self:TravelEstimate(s.zone)
+    s.travel = tr
+    local value = (s.fit or 0) + LOG_WEIGHT * (s.log or 0)
+    s.score = value - ((tr.min and MIN_PENALTY * tr.min) or 0)
+    local pros, cons = {}, {}
+    if (s.ready or 0) > 0 then
+        pros[#pros + 1] = string.format("%d quest%s you can do now (levels %d-%d)", s.ready, s.ready == 1 and "" or "s", s.rlo or s.lo, s.rhi or s.hi)
+    else
+        cons[#cons + 1] = "No quests ready for your level yet"
+    end
+    if (s.log or 0) > 0 then
+        pros[#pros + 1] = string.format("%d quest%s already in your log %s here", s.log, s.log == 1 and "" or "s", s.log == 1 and "is" or "are")
+    end
+    if tr.kind == "here" then pros[#pros + 1] = "You are standing in this zone"
+    elseif tr.min then
+        local how = (tr.kind == "fly") and " (flying)" or (tr.kind == "boat" and " (boat or zeppelin)" or " (on foot)")
+        if tr.min <= 6 then pros[#pros + 1] = "Close: " .. minutesText(tr.min) .. " away" .. how
+        elseif tr.min <= 14 then pros[#pros + 1] = "A short trip: " .. minutesText(tr.min) .. how
+        else cons[#cons + 1] = "Far: " .. minutesText(tr.min) .. " away" .. how end
+    else
+        cons[#cons + 1] = "Travel time unknown (open a flight map once so I can learn your paths)"
+    end
+    if P and s.rlo and P.level < s.rlo then cons[#cons + 1] = "Your level is below the zone's range" end
+    s.pros, s.cons = pros, cons
+    return s
+end
+
+-- the best zones right now, with advice filled in (cached with the stats)
+function M:Ranked()
+    local list = self:ZoneList("fit")
+    return list
+end
+
+-- one or two sentences: why this zone is where it is in the ranking
+function M:Verdict(s)
+    local list = self:ZoneList("fit")
+    local top, second = list[1], list[2]
+    if not top then return "" end
+    if s.zone == top.zone then
+        local bits = {}
+        if (s.log or 0) > 0 then bits[#bits + 1] = s.log .. " of your logged quests are here" end
+        if s.travel and s.travel.kind == "here" then bits[#bits + 1] = "you are already here"
+        elseif s.travel and s.travel.min and s.travel.min <= 14 then bits[#bits + 1] = "it is a short trip" end
+        bits[#bits + 1] = (s.ready or 0) .. " quests are ready for you"
+        local txt = "Best pick right now: " .. table.concat(bits, ", ") .. "."
+        if second then txt = txt .. " Next best: " .. second.name .. "." end
+        return txt
+    end
+    local why = {}
+    if (top.log or 0) > (s.log or 0) then why[#why + 1] = string.format("%d more of your logged quests", top.log - (s.log or 0)) end
+    if (top.ready or 0) >= (s.ready or 0) + 3 then why[#why + 1] = string.format("%d more quests ready", top.ready - (s.ready or 0)) end
+    local tm, sm = top.travel and top.travel.min, s.travel and s.travel.min
+    if tm and sm and sm - tm >= 5 then why[#why + 1] = string.format("%d min closer", floor(sm - tm + 0.5)) end
+    if #why == 0 then
+        if s.enemy then return "Mostly the other faction's zone." end
+        return top.name .. " is just a little ahead overall."
+    end
+    return top.name .. " ranks higher: " .. table.concat(why, ", ") .. "."
+end
+
+-- Ordered zone list for the chosen filter
+function M:ZoneList(filter)
+    local stats = self:Stats()
+    if not stats then return {} end
+    local out = {}
+    local P = self.profile
+    for _, s in ipairs(self.statList) do
+        local include
+        if filter == "class" then
+            local skillId = CATEGORY[s.zone] and CATEGORY[s.zone][4]
+            include = (s.category == "profession") and (not skillId or not P or not P.skills or P.skills[skillId] ~= nil)
+                or (s.category == "class" and CATEGORY[s.zone][2] == (P and P.classFile))
+        elseif s.category then include = false
+        elseif filter == "fit" then include = (not s.dungeon) and (not s.enemy) and ((s.fit >= 3 and s.avail > 0) or s.log > 0 or (s.zone == self:CurrentZone() and (s.ready or 0) > 0))
+        elseif filter == "progress" then include = (not s.dungeon) and (not s.enemy) and s.done > 0 and s.done < s.total
+        elseif filter == "almost" then include = (not s.dungeon) and (not s.enemy) and s.total >= 3 and s.pct >= 0.5 and s.pct < 1
+        elseif filter == "dungeons" then include = s.dungeon
+        else include = (not s.dungeon) and s.total >= 3 end
+        if include then out[#out + 1] = s end
+    end
+    if filter == "class" then
+        table.sort(out, function(a, b)
+            if (a.category == "class") ~= (b.category == "class") then return a.category == "class" end
+            return a.name < b.name
+        end)
+    elseif filter == "fit" then
+        -- rough first cut by fit so only the plausible zones get a travel estimate
+        table.sort(out, function(a, b)
+            if (a.fit + (a.log or 0) * 1.5) ~= (b.fit + (b.log or 0) * 1.5) then return (a.fit + (a.log or 0) * 1.5) > (b.fit + (b.log or 0) * 1.5) end
+            return a.name < b.name
+        end)
+        local cut = out[1] and out[1].fit * 0.3 or 0
+        local kept = {}
+        for _, s in ipairs(out) do
+            if (s.fit >= cut or (s.log or 0) > 0 or s.zone == self:CurrentZone()) and #kept < 10 then kept[#kept + 1] = s end
+        end
+        out = kept
+        for _, s in ipairs(out) do self:Advice(s) end
+        table.sort(out, function(a, b)
+            if a.score ~= b.score then return a.score > b.score end
+            return a.name < b.name
+        end)
+        for i, s in ipairs(out) do s.star = (i <= 3); s.rank = i end
+    elseif filter == "almost" then
+        table.sort(out, function(a, b)
+            local ra, rb = a.total - a.done, b.total - b.done
+            if ra ~= rb then return ra < rb end
+            return a.name < b.name
+        end)
+    elseif filter == "progress" then
+        table.sort(out, function(a, b)
+            if a.pct ~= b.pct then return a.pct > b.pct end
+            return a.name < b.name
+        end)
+    else
+        table.sort(out, function(a, b)
+            if a.lo ~= b.lo then return a.lo < b.lo end
+            return a.name < b.name
+        end)
+    end
+    if filter ~= "fit" then for _, s in ipairs(out) do s.star = false end end
+    return out, P
+end
+
+---------------------------------------------------------------------
+-- Locations (quest giver / turn-in) and waypoints
+---------------------------------------------------------------------
+function M:PlayerPos()
+    local ok, map, x, y = pcall(function()
+        local m = C_Map.GetBestMapForUnit("player")
+        if not m then return nil end
+        local pos = C_Map.GetPlayerMapPosition(m, "player")
+        if not pos then return m end
+        local px, py = pos:GetXY()
+        return m, px * 100, py * 100
+    end)
+    if ok then return map, x, y end
+end
+
+-- kind = "start" | "finish". Returns { npc=, area=, x=, y= } or nil
+function M:Locate(rec, kind)
+    local ix = self.index
+    local src = (kind == "finish") and rec.finish or rec.start
+    if not src then return nil end
+    local pm, ppx, ppy = self:PlayerPos()
+    local best
+    local function consider(entity, id, fallback)
+        local E = ix.lib[entity]
+        if not (E and E.Get) then return end
+        local okS, spawns = pcall(E.Get, id, "spawns")
+        local okN, name = pcall(E.Get, id, "name")
+        name = (okN and name) or (fallback .. " " .. id)
+        if okS and type(spawns) == "table" then
+            for area, pts in pairs(spawns) do
+                for _, pt in ipairs(pts) do
+                    local x, y = pt[1], pt[2]
+                    local d = (ix.root(area) == rec.zone) and 0 or 1000
+                    local near
+                    if pm and ppx and ix.areaToMap[area] == pm then
+                        near = abs(x - ppx) + abs(y - ppy)
+                        d = d + near
+                    end
+                    if not best or d < best.d then
+                        best = { npc = name, area = area, x = x, y = y, d = d, near = near }
+                    end
+                end
+            end
+        elseif not best then
+            best = { npc = name, d = 5000 }
+        end
+    end
+    for _, id in ipairs(src[1] or {}) do consider("Npc", id, "NPC") end
+    for _, id in ipairs(src[2] or {}) do consider("Object", id, "Object") end
+    if not best and src[3] and #src[3] > 0 then
+        best = { npc = "starts from an item", d = 9000 }
+    end
+    return best
+end
+
+-- Open the world map on a given map so the waypoint is visible. The Zone Guide steps aside
+-- (it would sit on top of the map) and comes back when the map is closed.
+function M:ShowMap(uiMap)
+    if self.db.openMap == false or not uiMap then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    pcall(function()
+        local UI = self.UI
+        if UI and UI.frame and UI.frame:IsShown() then
+            UI.frame:Hide()
+            UI.hiddenForMap = true
+        end
+        if OpenWorldMap then
+            OpenWorldMap(uiMap)
+        elseif WorldMapFrame then
+            if not WorldMapFrame:IsShown() then ShowUIPanel(WorldMapFrame) end
+            if WorldMapFrame.SetMapID then WorldMapFrame:SetMapID(uiMap) end
+        end
+        if WorldMapFrame and not self.mapHooked and WorldMapFrame.HookScript then
+            self.mapHooked = true
+            WorldMapFrame:HookScript("OnHide", function()
+                local u = M.UI
+                if u and u.hiddenForMap and u.frame then u.hiddenForMap = false; u.frame:Show() end
+            end)
+        end
+    end)
+end
+
+-- Open the game's quest log on one of your logged quests. The Zone Guide steps aside like it does for the map.
+function M:OpenQuest(questId)
+    if InCombatLockdown and InCombatLockdown() then return false end
+    local idx = C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questId)
+    if not idx or idx <= 0 then return false end
+    local opened
+    local UI = self.UI
+    local wasShown = UI and UI.frame and UI.frame:IsShown()
+    local function tryit(fn) if not opened then opened = select(1, pcall(fn)) and true or false end end
+    if C_QuestLog.SetSelectedQuest then pcall(C_QuestLog.SetSelectedQuest, questId) end
+    if QuestMapFrame_OpenToQuestDetails then
+        tryit(function() QuestMapFrame_OpenToQuestDetails(questId); if WorldMapFrame and not WorldMapFrame:IsShown() then ShowUIPanel(WorldMapFrame) end end)
+    elseif QuestLog_OpenToQuest then
+        tryit(function() QuestLog_OpenToQuest(idx) end)
+    elseif _G.QuestLogFrame then
+        tryit(function() if SelectQuestLogEntry then SelectQuestLogEntry(idx) end; ShowUIPanel(QuestLogFrame) end)
+    elseif ToggleQuestLog then
+        tryit(function() ToggleQuestLog() end)
+    end
+    if opened and wasShown then
+        UI.frame:Hide()
+        UI.hiddenForMap = true
+        for _, fr in ipairs({ _G.WorldMapFrame, _G.QuestLogFrame }) do
+            if fr and fr.HookScript and not fr.evertallyHooked then
+                fr.evertallyHooked = true
+                fr:HookScript("OnHide", function()
+                    local u = M.UI
+                    if u and u.hiddenForMap and u.frame then u.hiddenForMap = false; u.frame:Show() end
+                end)
+            end
+        end
+    end
+    return opened
+end
+
+function M:Waypoint(loc, openMap)
+    if not (loc and loc.x) then
+        ns:Print("No map location is known for that one.")
+        return false
+    end
+    local uiMap = (self.Travel and self.Travel:MapFor(loc.area)) or self.index.areaToMap[loc.area]
+    local label = string.format("%s (%.1f, %.1f)", loc.npc or "?", loc.x, loc.y)
+    if uiMap and uiMap > 0 then
+        if TomTom and TomTom.AddWaypoint then
+            local ok = pcall(TomTom.AddWaypoint, TomTom, uiMap, loc.x / 100, loc.y / 100, { title = loc.npc })
+            if ok then ns:Print("TomTom waypoint: " .. label); if openMap ~= false then self:ShowMap(uiMap) end return true end
+        end
+        local ok = pcall(function()
+            C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(uiMap, loc.x / 100, loc.y / 100))
+            if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+            end
+        end)
+        if ok then ns:Print("Waypoint set: " .. label); if openMap ~= false then self:ShowMap(uiMap) end return true end
+    end
+    ns:Print("Go to " .. label .. " in " .. self:ZoneName(loc.area or 0) .. " (couldn't place a map waypoint).")
+    return false
+end
+
+---------------------------------------------------------------------
+-- Quest list for one zone (what the Zone Guide shows on the right)
+---------------------------------------------------------------------
+function M:ZoneQuests(zone, only)
+    local stats = self:Stats()
+    local s = stats and stats[zone]
+    if not s then return nil end
+    local P = self.profile
+    local groups = { log = {}, available = {}, locked = {}, done = {}, skipped = {}, later = 0 }
+    for _, rec in ipairs(self.index.byZone[zone]) do
+        local st = s.states[rec.id]
+        local state, why = st[1], st[2]
+        if groups[state] then
+            local trivial = (state == "available") and M.Difficulty(rec.lvl, P.level) == "grey"
+            local future = (state == "locked") and (rec.minLvl > P.level + 3 or rec.lvl > P.level + 6)
+            if future and not self.db.showFuture then
+                groups.later = groups.later + 1
+                groups.laterLevel = min(groups.laterLevel or 999, max(rec.minLvl, rec.lvl - 5))
+            elseif not (trivial and self.db.hideTrivial) then
+                groups[state][#groups[state] + 1] = { rec = rec, state = state, why = why,
+                    color = M.Difficulty(rec.lvl, P.level), hidden = trivial }
+            end
+        end
+    end
+    local nearest = self.db.sort == "nearest"
+    for key, list in pairs(groups) do
+        if type(list) == "table" and (not only or only[key]) then
+        for _, e in ipairs(list) do
+            e.loc = self:Locate(e.rec, (key == "log" or key == "done") and "finish" or "start")
+        end
+        table.sort(list, function(a, b)
+            if nearest and key == "available" then
+                local da = a.loc and a.loc.near or 1e9
+                local db = b.loc and b.loc.near or 1e9
+                if da ~= db then return da < db end
+            end
+            if a.rec.lvl ~= b.rec.lvl then return a.rec.lvl < b.rec.lvl end
+            return a.rec.name < b.rec.name
+        end)
+        end
+    end
+    return groups, s
+end
+
+---------------------------------------------------------------------
+-- Current-zone progress row (optional, for any window)
+---------------------------------------------------------------------
+-- Zone for a UI map id. QuestieDB's tables miss some maps (cities, small maps), so fall back to the
+-- map's own name, then its parent maps. Learned answers are cached.
+function M:ZoneForMap(m)
+    local ix = self.index
+    if not (ix and m) then return nil end
+    local area = ix.mapToArea[m]
+    if area then return area end
+    if C_Map and C_Map.GetMapInfo then
+        local names = ix.zoneByName
+        if not names then
+            names = {}
+            for zone in pairs(ix.byZone) do names[self:ZoneName(zone):lower()] = zone end
+            ix.zoneByName = names
+        end
+        local cur = m
+        for _ = 1, 4 do
+            local ok, info = pcall(C_Map.GetMapInfo, cur)
+            if not (ok and info) then break end
+            local z = info.name and names[info.name:lower()]
+            if z then
+                ix.mapToArea[m] = z
+                if not ix.areaToMap[z] and cur == m then ix.areaToMap[z] = m end
+                return z
+            end
+            if not info.parentMapID or info.parentMapID == 0 or info.parentMapID == cur then break end
+            cur = info.parentMapID
+        end
+    end
+end
+
+function M:CurrentZone()
+    local ix = self.index
+    if not ix then return nil end
+    local m = self:PlayerPos()
+    local area = self:ZoneForMap(m)
+    if area then return ix.root(area) end
+end
+
+function M:Invalidate()
+    self.dirty = true
+    if self.OnDirty then self:OnDirty() end
+end
+
+function M:OnEnable()
+    self:RegisterEvent("QUEST_LOG_UPDATE", "OnLogUpdate")
+    self:RegisterEvent("QUEST_TURNED_IN", "OnTurnIn")
+    self:RegisterEvent("QUEST_ACCEPTED", "Invalidate")
+    self:RegisterEvent("PLAYER_LEVEL_UP", "Invalidate")
+    self:RegisterEvent("PLAYER_ENTERING_WORLD", "Invalidate")
+    pcall(self.RegisterEvent, self, "TAXIMAP_OPENED", "OnTaxiOpen")
+    pcall(self.RegisterEvent, self, "TAXIMAP_CLOSED", "OnTaxiClose")
+    for _, ev in ipairs({ "SPELLS_CHANGED", "SKILL_LINES_CHANGED", "UPDATE_FACTION" }) do
+        pcall(self.RegisterEvent, self, ev, "Invalidate")
+    end
+end
+
+function M:OnTaxiOpen()
+    self.taxiSeen = true
+    if self.Travel then self.Travel:Record(); self.Travel:ShowButton(true) end
+end
+
+function M:OnTaxiClose()
+    if self.Travel then self.Travel:ShowButton(false) end
+end
+
+function M:ResetData() end
+
+M:RegisterRow({ key = "here", label = "Zone quests", default = false,
+    get = function()
+        if not M:BuildIndex() then return "|cff888888needs QuestieDB|r" end
+        local z = M:CurrentZone()
+        local s = z and M:Stats() and M.stats[z]
+        if not s then return "|cff888888--|r" end
+        return string.format("%s  |cff9a9a9a%d/%d|r  %d open", s.name, s.done, s.total, s.avail)
+    end })
+
+---------------------------------------------------------------------
+-- Why is this quest (not) offered to me?  Used by tooltips and /et why
+---------------------------------------------------------------------
+local function className(mask)
+    local lib = _G.LibQuestieDB
+    local ck = lib and lib.Enum and lib.Enum.classKeys
+    if not (ck and mask and mask > 0) then return nil end
+    local names = {}
+    for name, bit in pairs(ck) do if hasBit(mask, bit) then names[#names + 1] = name:sub(1, 1) .. name:sub(2):lower() end end
+    table.sort(names)
+    return #names > 0 and table.concat(names, ", ") or nil
+end
+
+function M:Requirements(rec)
+    local r = {}
+    r[#r + 1] = string.format("Level %d (quest level %d)", rec.minLvl, rec.lvl)
+    local cn = className(rec.classes)
+    if cn then r[#r + 1] = "Classes: " .. cn end
+    if rec.races and rec.races > 0 then r[#r + 1] = "Races restricted (mask " .. rec.races .. ")" end
+    if rec.skill and type(rec.skill) == "table" and rec.skill[1] then
+        r[#r + 1] = string.format("Skill: %s %d", SKILL_NAMES[rec.skill[1]] or ("#" .. rec.skill[1]), rec.skill[2] or 1)
+    end
+    if rec.spell and rec.spell > 0 then
+        local n = GetSpellInfo and GetSpellInfo(rec.spell)
+        r[#r + 1] = "Needs spell: " .. (n or ("#" .. rec.spell))
+    end
+    if rec.spec and rec.spec > 0 then r[#r + 1] = "Needs a profession specialization" end
+    if rec.maxLvl and rec.maxLvl > 0 then r[#r + 1] = "Only up to level " .. rec.maxLvl end
+    if rec.rep and type(rec.rep) == "table" and rec.rep[1] then r[#r + 1] = "Needs reputation (faction " .. rec.rep[1] .. ")" end
+    if rec.flags and floor(rec.flags / 2) % 2 == 1 then r[#r + 1] = "Only during a world event" end
+    return r
+end
+
+function M:Why(text)
+    local ix = self:BuildIndex()
+    if not ix then ns:Print(self.indexError or "No quest data."); return end
+    text = (text or ""):lower()
+    if text == "" then ns:Print("Usage: /et why <part of a quest name>"); return end
+    local P = self:Profile()
+    local done, inLog = {}, readLog()
+    for _, rec in ipairs(ix.quests) do if isCompleted(rec.id) then done[rec.id] = true end end
+    local shown = 0
+    for _, rec in ipairs(ix.quests) do
+        if rec.name:lower():find(text, 1, true) then
+            shown = shown + 1
+            if shown > 6 then ns:Print("...more matches, be more specific."); break end
+            local st, why = self:State(rec, P, done, inLog)
+            ns:Print(string.format("[%d] %s -> %s%s", rec.id, rec.name, st, why and (" (" .. why .. ")") or ""))
+            ns:Print("   " .. table.concat(self:Requirements(rec), "; "))
+            local npc = rec.start and rec.start[1] and rec.start[1][1]
+            if npc then
+                local ok, n = pcall(ix.lib.Npc.Get, npc, "name")
+                ns:Print("   starts at: " .. tostring(ok and n or npc) .. ", zone " .. self:ZoneName(rec.zone or 0))
+            end
+        end
+    end
+    if shown == 0 then ns:Print("No quest name contains that.") end
+end

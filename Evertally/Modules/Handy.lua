@@ -1,0 +1,787 @@
+-- Waymarks: your own pins on the world map and minimap (a good farming spot, where mobs give great XP, ...)
+-- plus a "Find" list of trainers / vendors / flight masters / innkeepers built from QuestieDB.
+--   * notes live in two layers shown together: Shared (every character) and This character
+--   * the Find list needs nothing bundled: NPCs, locations and trainer ranks ("Artisan Enchanter") come from QuestieDB
+-- This file: data, pins, services index. The window, the add/edit dialog and export/import are in HandyUI.lua.
+local ADDON, ns = ...
+local W, Art, Z = ns.Widgets, ns.Art, ns.Zones
+local floor, max, min, abs, sqrt, sin, cos = math.floor, math.max, math.min, math.abs, math.sqrt, math.sin, math.cos
+
+local M = ns:NewModule("handy", "Waymarks", {
+    short = "Notes",
+    alias = { "waymarks", "waymark", "handy", "pins", "pin", "markers" },
+    noSession = true,
+    defaults = {
+        showMap = true,
+        showMinimap = true,
+        pinSize = 24,
+        ownFaction = true,     -- Find: hide NPCs that only the other faction can use
+        nextId = 1,
+        notes = {},            -- Shared layer (every character on this account)
+    },
+    options = {
+        { type = "check", key = "showMap", label = "Show notes on the world map" },
+        { type = "check", key = "showMinimap", label = "Show notes on the minimap" },
+        { type = "slider", key = "pinSize", label = "Pin size", min = 12, max = 32, step = 2 },
+        { type = "check", key = "ownFaction", label = "Find: only NPCs my faction can use" },
+    },
+})
+ns.Handy = M
+function M:ResetData() end          -- notes are not session data: session resets leave them alone
+
+-- category key -> label, icon (from the Evertally icon sheet)
+M.CATS = {
+    { key = "farm", label = "Farming spot", icon = "coin" },
+    { key = "xp", label = "Good XP / mobs", icon = "star" },
+    { key = "rare", label = "Rare / elite", icon = "skull" },
+    { key = "gather", label = "Herbs / ore / gathering", icon = "compass" },
+    { key = "quest", label = "Quest hub", icon = "quest" },
+    { key = "dungeon", label = "Dungeon / instance", icon = "lock" },
+    { key = "danger", label = "Danger / avoid", icon = "skull" },
+    { key = "trainer", label = "Trainer", icon = "crown" },
+    { key = "vendor", label = "Vendor", icon = "coin" },
+    { key = "flight", label = "Flight path", icon = "flight" },
+    { key = "boat", label = "Boat / zeppelin", icon = "boat" },
+    { key = "inn", label = "Inn / rest spot", icon = "clock" },
+    { key = "other", label = "Other", icon = "pin" },
+}
+local CAT = {}
+for _, c in ipairs(M.CATS) do CAT[c.key] = c end
+M.CATBYKEY = CAT
+
+-- icons a note can use (any icon on the Evertally sheet) and the friendly names shown in the picker
+M.ICON_LABELS = { bronze = "Bronze", silver = "Silver", gold = "Gold", platinum = "Platinum", quest = "Quest", turnin = "Turn-in",
+    log = "Log", flight = "Flight", boat = "Boat", zeppelin = "Zeppelin", walk = "Walk", crown = "Crown", skull = "Skull",
+    check = "Check", lock = "Lock", star = "Star", compass = "Compass", pin = "Pin", arrow = "Arrow", dot = "Dot", coin = "Coin", clock = "Clock" }
+local ICONOK = {}
+for _, n in ipairs(Art.ICON_NAMES or {}) do ICONOK[n] = true end
+function M.ValidIcon(name) return name and ICONOK[name] and true or false end
+
+-- the icon a note draws with: its own pick, else its preset's
+function M:IconOf(note)
+    if note.icon and ICONOK[note.icon] then return note.icon end
+    return (CAT[note.cat] or CAT.other).icon
+end
+
+---------------------------------------------------------------------
+-- Notes
+---------------------------------------------------------------------
+function M:List(layer)
+    if layer == "char" then
+        self.char.notes = self.char.notes or {}
+        return self.char.notes
+    end
+    self.db.notes = self.db.notes or {}
+    return self.db.notes
+end
+
+-- fn(note, layer) for every note in both layers
+function M:Each(fn)
+    for _, layer in ipairs({ "shared", "char" }) do
+        for _, n in ipairs(self:List(layer)) do fn(n, layer) end
+    end
+end
+
+function M:Count()
+    return #self:List("shared") + #self:List("char")
+end
+
+function M:Add(layer, note)
+    self.db.nextId = (self.db.nextId or 1) + 1
+    note.id = self.db.nextId
+    note.cat = CAT[note.cat] and note.cat or "other"
+    if note.icon and not ICONOK[note.icon] then note.icon = nil end
+    table.insert(self:List(layer), note)
+    self:Changed()
+    return note
+end
+
+function M:Remove(layer, note)
+    local list = self:List(layer)
+    for i, n in ipairs(list) do
+        if n == note then table.remove(list, i); self:Changed(); return true end
+    end
+end
+
+-- Move (or copy) a note to the other layer.
+function M:Transfer(note, from, to, copy)
+    if from == to then return end
+    local n = {}
+    for k, v in pairs(note) do if k:sub(1, 1) ~= "_" then n[k] = v end end
+    if not copy then self:Remove(from, note) end
+    return self:Add(to, n)
+end
+
+function M:Changed()
+    self.dirty = true
+    if self.UI and self.UI.Refresh then self.UI:Refresh() end
+end
+
+function M:MapName(map)
+    local n
+    if map and C_Map and C_Map.GetMapInfo then
+        local ok, info = pcall(C_Map.GetMapInfo, map)
+        if ok and info then n = info.name end
+    end
+    return n or ("map " .. tostring(map))
+end
+
+-- map id and 0-1 position of the player
+function M:PlayerSpot()
+    if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
+    local ok, map, x, y = pcall(function()
+        local m = C_Map.GetBestMapForUnit("player")
+        if not m then return nil end
+        local pos = C_Map.GetPlayerMapPosition(m, "player")
+        if not pos then return nil end
+        local px, py = pos:GetXY()
+        return m, px, py
+    end)
+    if ok and map and x and (x > 0 or y > 0) then return map, x, y end
+end
+
+-- World position (continent id, x, y in yards) of a map spot given as 0-1 fractions; nil when the client can't say
+function M:WorldPoint(map, x, y)
+    if not (map and C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+    local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
+    if ok and cont and pos then
+        local wx, wy = pos:GetXY()
+        return { cont, wx, wy }
+    end
+end
+
+local wcache = setmetatable({}, { __mode = "k" })
+function M:WorldOf(obj, map, x, y)        -- cached per note / service record
+    local w = wcache[obj]
+    if w == nil then w = self:WorldPoint(map, x, y) or false; wcache[obj] = w end
+    return w
+end
+
+function M:PlayerWorld()
+    local map, x, y = self:PlayerSpot()
+    if not map then return nil end
+    return self:WorldPoint(map, x, y)
+end
+
+-- straight-line yards between the player and a world point; nil when on another continent or unknown
+function M.Dist(pw, w)
+    if not (pw and w) or pw[1] ~= w[1] then return nil end
+    local dx, dy = pw[2] - w[2], pw[3] - w[3]
+    return math.sqrt(dx * dx + dy * dy)
+end
+
+function M.FormatDist(d)
+    if not d then return nil end
+    if d < 1000 then return ("%d yd"):format(floor(d / 5 + 0.5) * 5) end
+    return ("%.1fk yd"):format(d / 1000)
+end
+
+function M:NoteDist(n, pw)
+    return M.Dist(pw, self:WorldOf(n, n.map, n.x, n.y))
+end
+
+function M:ServiceDist(r, pw)
+    local map = self:ServiceMap(r)
+    if not map then return nil end
+    return M.Dist(pw, self:WorldOf(r, map, r.x / 100, r.y / 100))
+end
+
+-- Set a waypoint to a note (Zone Guide does the work: TomTom if present, else the game's own waypoint)
+function M:Waypoint(note)
+    local title = (note.title ~= "" and note.title) or "note"
+    local uiMap = note.map
+    if TomTom and TomTom.AddWaypoint then
+        if pcall(TomTom.AddWaypoint, TomTom, uiMap, note.x, note.y, { title = title }) then
+            if Z then Z:ShowMap(uiMap) end
+            return true
+        end
+    end
+    local ok = pcall(function()
+        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(uiMap, note.x, note.y))
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+    end)
+    if ok then
+        ns:Print(("Waypoint set: %s (%.1f, %.1f)"):format(title, note.x * 100, note.y * 100))
+        if Z then Z:ShowMap(uiMap) end
+        return true
+    end
+    ns:Print("Couldn't set a waypoint for that note.")
+    return false
+end
+
+---------------------------------------------------------------------
+-- Pin tooltip and menu (shared by world map and minimap pins)
+---------------------------------------------------------------------
+local function layerName(layer) return layer == "char" and "This character" or "Shared" end
+
+function M:FillTip(tt, note, layer)
+    local c = CAT[note.cat] or CAT.other
+    tt:AddLine((note.title ~= "" and note.title) or c.label, 1, 0.82, 0)
+    if note.text and note.text ~= "" then tt:AddLine(note.text, 0.9, 0.9, 0.9, true) end
+    tt:AddLine(c.label .. "  -  " .. layerName(layer), 0.6, 0.6, 0.66)
+    tt:AddLine(("%.1f, %.1f"):format(note.x * 100, note.y * 100), 0.5, 0.5, 0.55)
+    return true
+end
+
+function M:PinMenu(anchor, note, layer)
+    local other = (layer == "char") and "shared" or "char"
+    ns.Menu:Open(anchor, {
+        { text = (note.title ~= "" and note.title) or "Note", header = true },
+        { text = "Set waypoint", onClick = function() M:Waypoint(note) end },
+        { text = "Edit...", onClick = function() M.UI:Edit(note, layer) end },
+        { text = (other == "shared" and "Move to Shared (all characters)" or "Move to This character"),
+          onClick = function() M:Transfer(note, layer, other) end },
+        { text = (other == "shared" and "Copy to Shared" or "Copy to This character"),
+          onClick = function() M:Transfer(note, layer, other, true) end },
+        { text = "Delete", color = { 1, 0.45, 0.45 }, onClick = function() M:Remove(layer, note) end },
+    })
+end
+
+---------------------------------------------------------------------
+-- World map pins
+---------------------------------------------------------------------
+local mapPins = {}
+local function newPin(parent, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints(b)
+    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+    b.hl:SetAllPoints(b)
+    b.hl:SetColorTexture(1, 1, 1, 0.25)
+    b:SetScript("OnEnter", function(self)
+        if not self.note then return end
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:ClearLines()
+            M:FillTip(GameTooltip, self.note, self.layerKey)
+            if self.interactive then GameTooltip:AddLine("Left-click: waypoint   Right-click: edit / move / delete", 0.45, 0.45, 0.5) end
+            GameTooltip:Show()
+        end
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    b:SetScript("OnClick", function(self, button)
+        if not self.interactive or not self.note then return end
+        if button == "RightButton" then M:PinMenu(self, self.note, self.layerKey) else M:Waypoint(self.note) end
+    end)
+    return b
+end
+
+function M:MapCanvas()
+    local wm = _G.WorldMapFrame
+    if not wm then return nil end
+    local c = wm.GetCanvas and wm:GetCanvas()
+    if not c and wm.ScrollContainer then c = wm.ScrollContainer.Child end
+    return c
+end
+
+function M:UpdateMapPins()
+    local layer = self.mapLayer
+    local wm = _G.WorldMapFrame
+    if not (layer and wm and wm:IsShown()) then return end
+    for _, p in ipairs(mapPins) do p:Hide() end
+    if not self.db.showMap then return end
+    local map = wm.GetMapID and wm:GetMapID()
+    local cw, ch = self.canvas:GetWidth(), self.canvas:GetHeight()
+    if not map or not cw or cw <= 0 then return end
+    local scale = (wm.GetCanvasScale and wm:GetCanvasScale()) or 1
+    if not scale or scale <= 0 then scale = 1 end
+    local size, i = self.db.pinSize or 20, 0
+    self:Each(function(n, lay)
+        if n.map == map then
+            i = i + 1
+            local p = mapPins[i]
+            if not p then p = newPin(layer); mapPins[i] = p end
+            p.note, p.layerKey, p.interactive = n, lay, true
+            p:SetSize(size, size)
+            p:SetScale(1 / scale)
+            Art.SetIcon(p.icon, M:IconOf(n))
+            p:ClearAllPoints()
+            p:SetPoint("CENTER", layer, "TOPLEFT", n.x * cw * scale, -n.y * ch * scale)
+            p:Show()
+        end
+    end)
+    self.mapKey = table.concat({ tostring(map), tostring(scale), tostring(i), tostring(size) }, ":")
+end
+
+local function mapTick(self, dt)
+    M.mapAcc = (M.mapAcc or 0) + dt
+    if M.mapAcc < 0.2 then return end
+    M.mapAcc = 0
+    if InCombatLockdown and InCombatLockdown() then M.dirty = true; return end   -- leave the map alone in combat; redraw right after
+    local wm = _G.WorldMapFrame
+    if not (wm and wm:IsShown()) then return end
+    local map = wm.GetMapID and wm:GetMapID()
+    local scale = (wm.GetCanvasScale and wm:GetCanvasScale()) or 1
+    local key = table.concat({ tostring(map), tostring(scale) }, ":")
+    if M.dirty or M.lastMapKey ~= key then
+        M.lastMapKey = key
+        M:UpdateMapPins()
+    end
+    M.dirty = false
+end
+
+-- map id and 0-1 position under the mouse on the world map
+function M:CursorSpot()
+    local c, wm = self.canvas, _G.WorldMapFrame
+    local map = wm and wm.GetMapID and wm:GetMapID()
+    if not (c and map) then return nil end
+    local x, y = GetCursorPosition()
+    local s = c:GetEffectiveScale()
+    local l, t = c:GetLeft(), c:GetTop()
+    if not (l and t and s and s > 0) then return nil end
+    local fx, fy = (x / s - l) / c:GetWidth(), (t - y / s) / c:GetHeight()
+    if fx < 0 or fx > 1 or fy < 0 or fy > 1 then return nil end
+    return map, fx, fy
+end
+
+-- "Waymarks" button on the map plus click-to-place mode
+function M:StartPlacing()
+    local c = self.canvas
+    if not c then ns:Print("Couldn't find the map canvas; use /et pin while standing on the spot instead."); return end
+    if not self.catcher then
+        local f = CreateFrame("Frame", nil, c)
+        f:SetAllPoints(c)
+        f:SetFrameLevel((c:GetFrameLevel() or 1) + 80)
+        f:EnableMouse(true)
+        f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        f.hint:SetPoint("TOP", f, "TOP", 0, -10)
+        f.hint:SetText("|cffffd24aClick the map to place your note|r  |cff9a9aa5(right-click cancels)|r")
+        f:SetScript("OnMouseUp", function(self, button)
+            self:Hide()
+            if button ~= "LeftButton" then return end
+            local map, fx, fy = M:CursorSpot()
+            if map then M.UI:Edit(nil, nil, { map = map, x = fx, y = fy }) end
+        end)
+        self.catcher = f
+    end
+    self.catcher:Show()
+end
+
+function M:MapButtonMenu(anchor)
+    ns.Menu:Open(anchor, {
+        { text = "Waymarks", header = true },
+        { text = "Add note where I'm standing", onClick = function() M.UI:AddHere() end },
+        { text = "Add note by clicking the map  (or Alt+click)", onClick = function() M:StartPlacing() end },
+        { text = "Open the notes list", onClick = function() M.UI:Open() end },
+        { text = "Find a trainer / vendor...", onClick = function() M.UI:Open("find") end },
+    })
+end
+
+function M:HookMap()
+    if self.mapReady then return true end
+    if ns.Off and ns.Off("map") then return false end
+    local wm = _G.WorldMapFrame
+    if not wm then return false end
+    local canvas = self:MapCanvas()
+    if not canvas then return false end
+    self.canvas = canvas
+    local layer = CreateFrame("Frame", nil, canvas)
+    layer:SetAllPoints(canvas)
+    layer:SetFrameLevel(8000)                -- above the game's own quest markers, which would otherwise hide our pins
+    layer:SetScript("OnUpdate", mapTick)
+    self.mapLayer = layer
+    -- a small icon button on the map's fixed viewport (not the canvas, which pans and zooms)
+    local host = wm.ScrollContainer or wm
+    local btn = CreateFrame("Button", nil, host)
+    btn:SetSize(32, 32)
+    btn:SetFrameLevel(9000)
+    btn:SetPoint("TOPLEFT", host, "TOPLEFT", 6, -46)
+    btn:RegisterForClicks("LeftButtonUp")
+    btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+    btn.bg:SetAllPoints(btn)
+    btn.bg:SetColorTexture(0.05, 0.05, 0.07, 0.92)
+    local GOLD = Art.GOLD or { 0.91, 0.70, 0.31 }
+    local function edge(p1, p2, w, h)
+        local t = btn:CreateTexture(nil, "BORDER")
+        t:SetPoint(p1, btn, p1, 0, 0)
+        t:SetPoint(p2, btn, p2, 0, 0)
+        if w then t:SetWidth(w) else t:SetHeight(h) end
+        t:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9)
+    end
+    edge("TOPLEFT", "TOPRIGHT", nil, 1); edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
+    edge("TOPLEFT", "BOTTOMLEFT", 1); edge("TOPRIGHT", "BOTTOMRIGHT", 1)
+    btn.icon = btn:CreateTexture(nil, "ARTWORK")
+    btn.icon:SetSize(22, 22)
+    btn.icon:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    Art.SetIcon(btn.icon, "pin")
+    btn.hl = btn:CreateTexture(nil, "HIGHLIGHT")
+    btn.hl:SetAllPoints(btn)
+    btn.hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.22)
+    btn:SetScript("OnClick", function(b) M:MapButtonMenu(b) end)
+    W.Tip(btn, "Waymarks", "Alt+click anywhere on the map to add a note there. This menu also adds a note where you stand and opens your notes and the trainer / vendor finder.", "ANCHOR_RIGHT")
+    self.mapButton = btn
+    -- Alt+click on the map adds a note at the cursor (a click, not a drag: the map pans with the mouse)
+    local sc = wm.ScrollContainer
+    if type(sc) == "table" and sc.HookScript then
+        pcall(sc.HookScript, sc, "OnMouseDown", function(_, button)
+            if button == "LeftButton" and IsAltKeyDown() and M.enabled then M.altDown = { GetCursorPosition() } else M.altDown = nil end
+        end)
+        pcall(sc.HookScript, sc, "OnMouseUp", function(_, button)
+            local d = M.altDown
+            M.altDown = nil
+            if not (d and button == "LeftButton" and M.enabled and IsAltKeyDown()) then return end
+            local x, y = GetCursorPosition()
+            if abs(x - d[1]) > 6 or abs(y - d[2]) > 6 then return end
+            local map, fx, fy = M:CursorSpot()
+            if map then M.UI:Edit(nil, nil, { map = map, x = fx, y = fy }) end
+        end)
+    end
+    if wm.HookScript then
+        wm:HookScript("OnShow", function() M.dirty = true end)
+        wm:HookScript("OnHide", function() if M.catcher then M.catcher:Hide() end end)
+    end
+    self.mapReady = true
+    self.dirty = true
+    return true
+end
+
+---------------------------------------------------------------------
+-- Minimap pins
+---------------------------------------------------------------------
+-- Visible span of the minimap in yards (diameter), by zoom level. Same figures other minimap-pin addons use.
+local SPAN_OUT = { [0] = 466.67, [1] = 400, [2] = 333.33, [3] = 266.67, [4] = 200, [5] = 133.33 }
+local SPAN_IN = { [0] = 300, [1] = 240, [2] = 180, [3] = 120, [4] = 80, [5] = 50 }
+local miniPins = {}
+local mapSizeCache = {}
+
+local function mapYards(map)
+    local c = mapSizeCache[map]
+    if c == nil then
+        c = false
+        if C_Map and C_Map.GetMapWorldSize then
+            local ok, w, h = pcall(C_Map.GetMapWorldSize, map)
+            if ok and w and w > 0 and h and h > 0 then c = { w, h } end
+        end
+        mapSizeCache[map] = c
+    end
+    return c
+end
+
+local function miniTick(self, dt)
+    M.miniAcc = (M.miniAcc or 0) + dt
+    if M.miniAcc < 0.1 then return end
+    M.miniAcc = 0
+    for _, p in ipairs(miniPins) do p:Hide() end
+    if not M.db.showMinimap or not Minimap or not Minimap:IsVisible() then return end
+    if M:Count() == 0 then return end
+    local map, px, py = M:PlayerSpot()
+    if not map then return end
+    local size = mapYards(map)
+    if not size then return end
+    local zoom = (Minimap.GetZoom and Minimap:GetZoom()) or 0
+    local indoors = IsIndoors and IsIndoors()
+    local span = (indoors and SPAN_IN or SPAN_OUT)[zoom] or SPAN_OUT[0]
+    local radiusYards = span / 2
+    local mw = Minimap:GetWidth()
+    local ppy = mw / span                           -- pixels per yard
+    local rotate = GetCVar and GetCVar("rotateMinimap") == "1"
+    local f = 0
+    if rotate and GetPlayerFacing then f = GetPlayerFacing() or 0 end
+    local sf, cf = sin(f), cos(f)
+    local psize = max(10, (M.db.pinSize or 20) - 4)
+    local i = 0
+    M:Each(function(n, lay)
+        if n.map ~= map then return end
+        local east = (n.x - px) * size[1]
+        local north = -(n.y - py) * size[2]
+        if sqrt(east * east + north * north) > radiusYards * 0.96 then return end
+        local right, forward = east, north
+        if rotate then right, forward = east * cf + north * sf, -east * sf + north * cf end
+        i = i + 1
+        local p = miniPins[i]
+        if not p then p = newPin(M.miniLayer); miniPins[i] = p end
+        p.note, p.layerKey, p.interactive = n, lay, false
+        p:SetSize(psize, psize)
+        Art.SetIcon(p.icon, M:IconOf(n))
+        p:ClearAllPoints()
+        p:SetPoint("CENTER", Minimap, "CENTER", right * ppy, forward * ppy)
+        p:Show()
+    end)
+end
+
+function M:HookMinimap()
+    if self.miniLayer or not Minimap then return end
+    local l = CreateFrame("Frame", nil, Minimap)
+    l:SetAllPoints(Minimap)
+    l:SetFrameLevel((Minimap:GetFrameLevel() or 1) + 5)
+    l:SetScript("OnUpdate", miniTick)
+    self.miniLayer = l
+end
+
+---------------------------------------------------------------------
+-- Services (Find): trainers, vendors, flight masters, innkeepers ... from QuestieDB
+---------------------------------------------------------------------
+local FLAGS = { vendor = 4, flight = 8, trainer = 16, inn = 128, bank = 256, ah = 4096, stable = 8192, repair = 16384 }
+local FLAG_NAMES = {
+    vendor = { "VENDOR" }, flight = { "FLIGHT_MASTER", "FlightMaster" }, trainer = { "TRAINER" }, inn = { "INNKEEPER" },
+    bank = { "BANKER" }, ah = { "AUCTIONEER" }, stable = { "STABLE_MASTER", "STABLEMASTER" }, repair = { "REPAIR" },
+}
+local CLASSES = { "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Mage", "Warlock", "Druid" }
+local PROFS = {
+    { "Alchemy", { "alchem" } }, { "Blacksmithing", { "blacksmith", "weaponsmith", "armorsmith" } },
+    { "Cooking", { "cook", "chef" } }, { "Enchanting", { "enchant" } }, { "Engineering", { "engineer" } },
+    { "First Aid", { "first aid" } }, { "Fishing", { "fishing", "fisherman" } }, { "Herbalism", { "herbalis" } },
+    { "Leatherworking", { "leatherwork" } }, { "Mining", { "mining", "miner" } }, { "Skinning", { "skinn" } },
+    { "Tailoring", { "tailor" } },
+}
+local TIERS = { { "grand master", 6 }, { "master", 5 }, { "artisan", 4 }, { "expert", 3 }, { "journeyman", 2 }, { "apprentice", 1 } }
+
+function M.TierOf(sub)
+    local s = (sub or ""):lower()
+    for _, t in ipairs(TIERS) do if s:find(t[1], 1, true) then return t[2] end end
+    return 0
+end
+
+local function profOf(sub)
+    local s = (sub or ""):lower()
+    for _, p in ipairs(PROFS) do
+        for _, pat in ipairs(p[2]) do if s:find(pat, 1, true) then return p[1] end end
+    end
+end
+
+local function classOf(sub)
+    local s = sub or ""
+    for _, c in ipairs(CLASSES) do
+        if s == c .. " Trainer" or s == c .. " Trainers" then return c end
+    end
+end
+
+local function bitSet(v, bit) return v and bit and floor(v / bit) % 2 == 1 end
+
+function M:FlagBits(lib)
+    local bits = {}
+    local en = lib.Enum and lib.Enum.npcFlags
+    for k, fallback in pairs(FLAGS) do
+        local b = fallback
+        if en then
+            for _, name in ipairs(FLAG_NAMES[k]) do if en[name] then b = en[name]; break end end
+        end
+        bits[k] = b
+    end
+    return bits
+end
+
+function M:Services()
+    if self.services then return self.services end
+    local ix = Z and Z:BuildIndex()
+    if not ix then return nil, Z and Z.indexError or "Waymarks needs the QuestieDB addon (it comes with Questie)." end
+    local E = ix.lib.Npc
+    local bits = self:FlagBits(ix.lib)
+    local mask = 0
+    local list = {}
+    local ok, ids = pcall(E.GetAllIds)
+    if not ok or type(ids) ~= "table" then return nil, "QuestieDB has no NPC list." end
+    for _, id in ipairs(ids) do
+        local flags = E.Get(id, "npcFlags")
+        if flags and flags > 0 then
+            local isSvc
+            for _, b in pairs(bits) do if bitSet(flags, b) then isSvc = true; break end end
+            if isSvc then
+                local spawns = E.Get(id, "spawns")
+                local area, pt
+                if type(spawns) == "table" then
+                    for a, pts in pairs(spawns) do
+                        if pts[1] and (not area or a < area) then area, pt = a, pts[1] end   -- stable pick when an NPC has several spawns
+                    end
+                end
+                if area then
+                    local sub = E.Get(id, "subName") or ""
+                    local rec = {
+                        id = id, name = E.Get(id, "name") or ("NPC " .. id), sub = sub, area = area,
+                        zone = ix.root(area), x = pt[1], y = pt[2], friendly = E.Get(id, "friendlyToFaction") or "",
+                        tier = M.TierOf(sub),
+                    }
+                    for k, b in pairs(bits) do rec[k] = bitSet(flags, b) or nil end
+                    if rec.trainer then
+                        rec.prof = profOf(sub)
+                        rec.class = classOf(sub)
+                    end
+                    list[#list + 1] = rec
+                end
+            end
+        end
+    end
+    self.services = list
+    return list
+end
+
+-- Find categories: { key, label, test(rec) }
+M.FIND = {}
+for _, p in ipairs(PROFS) do
+    local name = p[1]
+    M.FIND[#M.FIND + 1] = { key = "prof:" .. name, label = name .. " trainers", test = function(r) return r.trainer and r.prof == name end, prof = true }
+end
+M.FIND[#M.FIND + 1] = { key = "class", label = "Class trainers", test = function(r) return r.trainer and r.class end, cls = true }
+M.FIND[#M.FIND + 1] = { key = "flight", label = "Flight masters", test = function(r) return r.flight end }
+M.FIND[#M.FIND + 1] = { key = "inn", label = "Innkeepers", test = function(r) return r.inn end }
+M.FIND[#M.FIND + 1] = { key = "bank", label = "Bankers", test = function(r) return r.bank end }
+M.FIND[#M.FIND + 1] = { key = "ah", label = "Auctioneers", test = function(r) return r.ah end }
+M.FIND[#M.FIND + 1] = { key = "stable", label = "Stable masters", test = function(r) return r.stable end }
+M.FIND[#M.FIND + 1] = { key = "repair", label = "Repair vendors", test = function(r) return r.repair end }
+M.FIND[#M.FIND + 1] = { key = "vendor", label = "All vendors", test = function(r) return r.vendor end }
+M.FIND[#M.FIND + 1] = { key = "trainers", label = "Other trainers", test = function(r) return r.trainer and not r.prof and not r.class end }
+M.FIND[#M.FIND + 1] = { key = "all", label = "Everything", test = function() return true end }
+
+local function playerFaction()
+    local f = UnitFactionGroup and UnitFactionGroup("player")
+    if f == "Alliance" then return "A" elseif f == "Horde" then return "H" end
+end
+
+-- Results for a find category + search text.
+-- opts.sort: "near" (default) | "rank" | "zone";  opts.tier: only that trainer rank (1-6)
+-- Each result gets .dist (straight-line yards from the player, nil if unknown / other continent).
+function M:Search(catKey, query, opts)
+    opts = opts or {}
+    local svc, why = self:Services()
+    if not svc then return nil, why end
+    local cat
+    for _, c in ipairs(M.FIND) do if c.key == catKey then cat = c; break end end
+    cat = cat or M.FIND[#M.FIND]
+    local q = (query or ""):lower()
+    local fac = playerFaction()
+    local myClass
+    if UnitClass then local _; _, myClass = UnitClass("player") end
+    myClass = myClass and (myClass:sub(1, 1) .. myClass:sub(2):lower())
+    local pw = self:PlayerWorld()
+    local out = {}
+    for _, r in ipairs(svc) do
+        if cat.test(r) then
+            local keep = true
+            if self.db.ownFaction and fac and r.friendly ~= "" and not r.friendly:find(fac, 1, true) then keep = false end
+            if keep and opts.tier and r.tier ~= opts.tier then keep = false end
+            if keep and q ~= "" then
+                keep = r.name:lower():find(q, 1, true) or r.sub:lower():find(q, 1, true) or (Z:ZoneName(r.zone) or ""):lower():find(q, 1, true)
+            end
+            if keep then
+                r.dist = self:ServiceDist(r, pw)
+                out[#out + 1] = r
+            end
+        end
+    end
+    local sort = opts.sort or "near"
+    local function zname(r) return Z:ZoneName(r.zone) or "" end
+    local FAR = math.huge
+    table.sort(out, function(a, b)
+        if cat.cls then
+            local am, bm = (a.class == myClass) and 0 or 1, (b.class == myClass) and 0 or 1
+            if am ~= bm then return am < bm end
+        end
+        if sort == "rank" and a.tier ~= b.tier then return a.tier > b.tier end
+        if sort == "zone" then
+            local za, zb = zname(a), zname(b)
+            if za ~= zb then return za < zb end
+        end
+        local da, db = a.dist or FAR, b.dist or FAR
+        if da ~= db then return da < db end
+        if a.tier ~= b.tier then return a.tier > b.tier end
+        local za, zb = zname(a), zname(b)
+        if za ~= zb then return za < zb end
+        return a.name < b.name
+    end)
+    return out, nil, cat
+end
+
+function M:ServiceLoc(r)
+    return { npc = r.name, area = r.area, x = r.x, y = r.y }
+end
+
+-- uiMap for a service record (nil when the client has no map for it)
+function M:ServiceMap(r)
+    local ix = Z.index
+    if not ix then return nil end
+    return (Z.Travel and Z.Travel:MapFor(r.area)) or ix.areaToMap[r.area]
+end
+
+---------------------------------------------------------------------
+-- Enable / probe
+---------------------------------------------------------------------
+function M:OnEnable()
+    self.char.notes = self.char.notes or {}
+    self.db.notes = self.db.notes or {}
+    if not self.db.sizeMigrated then                 -- pins read small next to the game's markers
+        if self.db.pinSize == 20 then self.db.pinSize = 24 end
+        self.db.sizeMigrated = true
+    end
+    self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnWorld")
+    self:RegisterEvent("ADDON_LOADED", "OnAddonLoaded")
+    self:HookMinimap()
+    self:HookMap()
+    self.dirty = true
+end
+
+function M:OnWorld() self:HookMap(); self:HookMinimap() end
+function M:OnAddonLoaded(_, name) if name == "Blizzard_WorldMap" then self:HookMap() end end
+
+function M:OnDisable()
+    for _, p in ipairs(mapPins) do p:Hide() end
+    for _, p in ipairs(miniPins) do p:Hide() end
+    if self.mapButton then self.mapButton:Hide() end
+    if self.mapLayer then self.mapLayer:Hide() end
+    if self.miniLayer then self.miniLayer:Hide() end
+    if self.UI and self.UI.frame then self.UI.frame:Hide() end
+end
+
+local function yn(v) return v and "|cff6fe07ayes|r" or "|cffff6060NO|r" end
+
+function M:Probe()
+    local L = {}
+    local function add(s) L[#L + 1] = s end
+    add("|cffe8b34fWaymarks: what this client has|r")
+    local wm = _G.WorldMapFrame
+    add(("world map: frame %s, canvas %s, GetMapID %s, canvas scale %s"):format(yn(wm), yn(self.canvas), yn(wm and wm.GetMapID),
+        yn(wm and wm.GetCanvasScale)))
+    local map, x, y = self:PlayerSpot()
+    add(("your position: %s"):format(map and ("%s %.1f, %.1f"):format(self:MapName(map), x * 100, y * 100) or "|cffff6060unknown|r (cannot place notes at your feet here)"))
+    local size = map and mapYards(map)
+    add(("map size in yards (needed for the minimap): %s"):format(size and ("%d x %d"):format(size[1], size[2]) or "|cffff6060unknown|r (minimap pins will not show)"))
+    add(("minimap: zoom %s, rotate %s, facing %s, indoors call %s"):format(Minimap and Minimap.GetZoom and tostring(Minimap:GetZoom()) or "?",
+        GetCVar and tostring(GetCVar("rotateMinimap")) or "?", GetPlayerFacing and "yes" or "NO", yn(IsIndoors)))
+    local p1 = mapPins[1]
+    if p1 then
+        local function g(o, m, ...) if o and o[m] then local ok, v = pcall(o[m], o, ...); return ok and tostring(v) or "?" end return "-" end
+        add(("first map pin: shown %s, size %s, scale %s, effective scale %s, alpha %s, level %s, strata %s, left %s, top %s, icon %s"):format(
+            g(p1, "IsShown"), g(p1, "GetWidth"), g(p1, "GetScale"), g(p1, "GetEffectiveScale"), g(p1, "GetEffectiveAlpha"), g(p1, "GetFrameLevel"),
+            g(p1, "GetFrameStrata"), g(p1, "GetLeft"), g(p1, "GetTop"), g(p1.icon, "GetTexture")))
+    else
+        add("first map pin: none built yet (open the world map on a map that has a note)")
+    end
+    add(("notes: %d shared, %d on this character"):format(#self:List("shared"), #self:List("char")))
+    local svc, why = self:Services()
+    if svc then
+        local parts = {}
+        for _, key in ipairs({ "flight", "inn", "bank", "ah", "stable", "repair" }) do
+            for _, c in ipairs(M.FIND) do
+                if c.key == key then
+                    local n = 0
+                    for _, r in ipairs(svc) do if c.test(r) then n = n + 1 end end
+                    parts[#parts + 1] = c.label .. " " .. n
+                end
+            end
+        end
+        add("Find data: " .. #svc .. " NPCs. " .. table.concat(parts, ", "))
+        local enchant = self:Search("prof:Enchanting", "")
+        if enchant then
+            local names = {}
+            for i = 1, min(4, #enchant) do names[#names + 1] = enchant[i].sub .. " (" .. enchant[i].name .. ")" end
+            add("Enchanting trainers found: " .. #enchant .. (#names > 0 and (", e.g. " .. table.concat(names, ", ")) or ""))
+        end
+    else
+        add("Find data: |cffff6060" .. tostring(why) .. "|r")
+    end
+    return L
+end
+
+function M:Command(arg, rest)
+    if arg == "probe" then
+        for _, l in ipairs(self:Probe()) do print(l) end
+    elseif not self.enabled then
+        ns:Print("Waymarks is switched off (settings > Modules).")
+    elseif arg == "find" then
+        self.UI:Open("find")
+    elseif arg == "list" or arg == "" and (rest or "") == "" then
+        self.UI:Open()
+    else
+        self.UI:AddHere(rest ~= "" and rest or arg)
+    end
+end
