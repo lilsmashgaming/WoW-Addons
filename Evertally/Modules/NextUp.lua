@@ -148,18 +148,34 @@ function M.QuestItem(qid)
     if okS and type(src) == "number" and src > 0 then ids[#ids + 1] = src end
     local okR, req = pcall(lib.Quest.Get, qid, "requiredSourceItems")
     if okR and type(req) == "table" then for _, id in ipairs(req) do if type(id) == "number" then ids[#ids + 1] = id end end end
+    -- several of the quest's items may be in your bags: prefer the one whose tooltip has a "Use:" line, then a quest-class item
+    local bestL, bestIc, bestScore
     for _, id in ipairs(ids) do
         local have, blink, bid = M.ItemHave(id)
         local real = bid or id
         if have > 0 then
-            local l = blink
-            local ic
-            if _G.GetItemInfo then local _, l2, _, _, _, _, _, _, _, ic2 = call(GetItemInfo, real); l = l or l2; ic = ic2 end
-            l = l or ("item:" .. real)
-            ic = ic or (_G.GetItemIcon and call(GetItemIcon, real))
-            if type(l) == "string" then return l, ic end
+            local score = 0
+            if _G.GetItemInfoInstant then local _, _, _, _, _, cls = call(GetItemInfoInstant, real); if cls == 12 then score = score + 2 end end
+            if call(GetItemSpell, real) then score = score + 4 end
+            local TI = _G.C_TooltipInfo
+            local data = TI and ((TI.GetItemByID and call(TI.GetItemByID, real)) or nil)
+            if type(data) == "table" and type(data.lines) == "table" then
+                for _, ln in ipairs(data.lines) do
+                    local t = type(ln) == "table" and ln.leftText
+                    if type(t) == "string" and not (_G.issecretvalue and issecretvalue(t)) and t:find("^Use:") then score = score + 4; break end
+                end
+            end
+            if not bestScore or score > bestScore then
+                local l = blink
+                local ic
+                if _G.GetItemInfo then local _, l2, _, _, _, _, _, _, _, ic2 = call(GetItemInfo, real); l = l or l2; ic = ic2 end
+                l = l or ("item:" .. real)
+                ic = ic or (_G.GetItemIcon and call(GetItemIcon, real))
+                if type(l) == "string" then bestL, bestIc, bestScore = l, ic, score end
+            end
         end
     end
+    if bestL then return bestL, bestIc end
     return nil
 end
 
@@ -2909,7 +2925,9 @@ function M:Probe()
                 local info = C_QuestLog.GetInfo and call(C_QuestLog.GetInfo, i)
                 if info and not info.isHeader and info.questID and lib2 and lib2.Quest then
                     local okR, req = pcall(lib2.Quest.Get, info.questID, "requiredSourceItems")
-                    if okR and type(req) == "table" and #req > 0 then
+                    local okS2, src2 = pcall(lib2.Quest.Get, info.questID, "sourceItemId")
+                    if okS2 and type(src2) == "number" and src2 > 0 then req = req and okR and type(req) == "table" and { src2, unpack(req) } or { src2 } end
+                    if (okR or okS2) and type(req) == "table" and #req > 0 then
                         for _, id in ipairs(req) do
                             local okN, nm = pcall(lib2.Item.Get, id, "name")
                             local c = _G.GetItemCount and call(GetItemCount, id)
