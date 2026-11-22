@@ -138,11 +138,14 @@ function M.QuestItem(qid)
     local fn = _G.GetQuestLogSpecialItemInfo or (C_QuestLog and C_QuestLog.GetQuestLogSpecialItemInfo)
     local link, icon
     if fn then link, icon = call(fn, idx) end
-    if type(link) == "string" and link ~= "" and not (_G.issecretvalue and issecretvalue(link)) then return link, icon end
+    local apiLink, apiIcon
+    if type(link) == "string" and link ~= "" and not (_G.issecretvalue and issecretvalue(link)) then apiLink, apiIcon = link, icon end
+    -- the game's list often names the item the quest handed you (a scroll to read, say), while the item you actually have to
+    -- use is one you picked up. So an item the quest says to bring, that is in your bags, goes first; the game's pick is the fallback.
     -- the game's tracker only knows items the quest handed you. Many quest items are picked up or dropped instead, so
     -- also look at the items the quest database says this quest needs, and offer one that is in your bags and usable
     local lib = _G.LibQuestieDB
-    if not (lib and lib.Quest and lib.Quest.Get) then return nil end
+    if not (lib and lib.Quest and lib.Quest.Get) then return apiLink, apiIcon end
     local ids = {}
     -- (the item a quest hands you when you accept it is covered by the game's own list above, so only the items the quest says to bring are used here)
     local okR, req = pcall(lib.Quest.Get, qid, "requiredSourceItems")
@@ -175,7 +178,7 @@ function M.QuestItem(qid)
         end
     end
     if bestL then return bestL, bestIc end
-    return nil
+    return apiLink, apiIcon
 end
 
 -- which party members are on this quest too (only quests in your own log can be compared; the game answers per log slot)
