@@ -17,7 +17,7 @@ local M = ns:NewModule("pace", "Pace", {
         warmup = 30,
         killWindow = 10,
         rollingMinutes = 15,
-        etaBasis = "session",
+        etaBasis = "level",
     },
     options = {
         { type = "check", key = "resetOnLogin", label = "Reset on fresh login (kept through /reload)" },
@@ -70,6 +70,11 @@ end
 -- Lifecycle / events
 ---------------------------------------------------------------------
 function M:OnEnable()
+    -- the time-to-level default moved from the whole-session average (dragged down by idle time) to this level's pace
+    if not self.db.etaMigrated then
+        self.db.etaMigrated = true
+        if self.db.etaBasis == "session" then self.db.etaBasis = "level" end
+    end
     self.samples = {}
     self.questT, self.killMsgT, self.combatEndT = -1000, -1000, -1000
     if not self.char.initialized then
@@ -300,7 +305,7 @@ M:RegisterRow({ key = "eta", label = "Time to level", default = true, hidden = h
     get = function()
         local rate
         if M.db.etaBasis == "rolling" then rate = M:RollingRate()
-        elseif M.db.etaBasis == "level" then rate = M:LevelRate()
+        elseif M.db.etaBasis == "level" then rate = M:LevelRate() or M:RollingRate() or M:Rate()
         else rate = M:Rate() end
         if not rate or rate <= 0 then return "--" end
         local rem = M:Remaining()
