@@ -144,8 +144,7 @@ function M.QuestItem(qid)
     local lib = _G.LibQuestieDB
     if not (lib and lib.Quest and lib.Quest.Get) then return nil end
     local ids = {}
-    local okS, src = pcall(lib.Quest.Get, qid, "sourceItemId")
-    if okS and type(src) == "number" and src > 0 then ids[#ids + 1] = src end
+    -- (the item a quest hands you when you accept it is covered by the game's own list above, so only the items the quest says to bring are used here)
     local okR, req = pcall(lib.Quest.Get, qid, "requiredSourceItems")
     if okR and type(req) == "table" then for _, id in ipairs(req) do if type(id) == "number" then ids[#ids + 1] = id end end end
     -- several of the quest's items may be in your bags: prefer the one whose tooltip has a "Use:" line, then a quest-class item
