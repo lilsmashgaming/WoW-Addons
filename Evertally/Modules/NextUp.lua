@@ -219,6 +219,7 @@ local function useButton(f, i)
     u.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     u.count = u:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     u.count:SetPoint("BOTTOMRIGHT", u, "BOTTOMRIGHT", -1, 2)
+    u:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")      -- lights up on hover so it reads as a button
     u.edge = u:CreateTexture(nil, "BACKGROUND", nil, -2)
     u.edge:SetPoint("TOPLEFT", u, "TOPLEFT", -1, 1)
     u.edge:SetPoint("BOTTOMRIGHT", u, "BOTTOMRIGHT", 1, -1)
@@ -1458,6 +1459,7 @@ end
 function M:RowTip(row)
     local a = row.act
     W.ShowTip(row, function(tt)
+        local more = IsShiftKeyDown and IsShiftKeyDown()      -- the short tooltip is the default; Shift adds the detail
         if a.kind == "pickup" then
             tt:AddLine("Pick up at " .. (a.title or "?"), 1, 0.82, 0)
             for _, q in ipairs(a.quests) do
@@ -1493,12 +1495,14 @@ function M:RowTip(row)
             end
             tt:AddLine("Quests in your log that this run finishes:", 0.8, 0.8, 0.85)
             for _, q in ipairs(a.quests) do tt:AddLine(("[%d] %s  ~%s XP"):format(q.rec.lvl or 0, q.rec.name, M.Short(q.xp)), 1, 1, 1) end
-            if a.chain then
-                tt:AddLine(("%d of these quests continue as a chain in the same dungeon. Relaxed counts the follow-ups as a bonus; Speedrun ignores them."):format(a.chain), 0.8, 0.8, 0.85, true)
+            if more then
+                if a.chain then
+                    tt:AddLine(("%d of these quests continue as a chain in the same dungeon. Relaxed counts the follow-ups as a bonus; Speedrun ignores them."):format(a.chain), 0.8, 0.8, 0.85, true)
+                end
+                local fb = M:FoodBuff()
+                tt:AddLine("Before you go: " .. (fb == false and "|cffff9a4aeat for a food buff|r" or "food buff ok") .. ", repair gear, bring water and bandages.", 0.8, 0.9, 0.8, true)
             end
-            local fb = M:FoodBuff()
-            tt:AddLine("Before you go: " .. (fb == false and "|cffff9a4aeat for a food buff|r" or "food buff ok") .. ", repair gear, bring water and bandages.", 0.8, 0.9, 0.8, true)
-            tt:AddLine("Needs a group. Suggested once enough of its quests are in your log.", 1, 0.6, 0.3, true)
+            tt:AddLine("Needs a group.", 1, 0.6, 0.3, true)
         elseif a.kind == "trainer" then
             tt:AddLine("Visit your class trainer", 1, 0.82, 0)
             tt:AddLine("You have new spells to learn. Spells are a bigger speed-up than almost anything a quest gives.", 1, 1, 1, true)
@@ -1507,7 +1511,7 @@ function M:RowTip(row)
             tt:AddLine(a.title or "?", 1, 0.82, 0)
             if a.kind == "unlock" then tt:AddLine("A class quest. These usually reward a spell or ability, so they are never skipped.", 0.6, 0.85, 1, true) end
             tt:AddLine(("Level %d quest, %s%s XP"):format(a.level or 0, a.measured and "" or "about ", M.Short(a.xp)), 1, 1, 1)
-            if a.hard and (M.level or 0) > 0 then
+            if more and a.hard and (M.level or 0) > 0 then
                 local why = a.diff and a.diff.why or (("%d levels above you"):format((a.level or 0) - M.level))
                 tt:AddLine(("Harder than it looks: %s. Expect deaths and a longer fight, so it is ranked lower than its XP suggests."):format(why), 1, 0.6, 0.4, true)
             end
@@ -1524,7 +1528,7 @@ function M:RowTip(row)
         end
         -- what the quest asks for, straight from your quest log (read-only), so you can judge it before you walk there
         local qid = a.rec and a.rec.id
-        if qid and a.kind ~= "pickup" and a.kind ~= "unlock" and a.kind ~= "trainer" and a.kind ~= "dungeon" and a.kind ~= "flight" and a.kind ~= "hearth" then
+        if more and qid and a.kind ~= "pickup" and a.kind ~= "unlock" and a.kind ~= "trainer" and a.kind ~= "dungeon" and a.kind ~= "flight" and a.kind ~= "hearth" then
             local objs = call(C_QuestLog and C_QuestLog.GetQuestObjectives, qid)
             if type(objs) == "table" and #objs > 0 then
                 tt:AddLine("What it needs:", 0.8, 0.8, 0.85)
@@ -1538,7 +1542,7 @@ function M:RowTip(row)
                 end
             end
         end
-        if qid and a.kind ~= "pickup" and a.kind ~= "unlock" and a.kind ~= "trainer" and a.kind ~= "dungeon" and a.kind ~= "flight" and a.kind ~= "hearth" then
+        if more and qid and a.kind ~= "pickup" and a.kind ~= "unlock" and a.kind ~= "trainer" and a.kind ~= "dungeon" and a.kind ~= "flight" and a.kind ~= "hearth" then
             local how = M.HowTo(qid)
             if #how > 0 then
                 tt:AddLine("How to do it:", 0.8, 0.8, 0.85)
@@ -1549,7 +1553,7 @@ function M:RowTip(row)
         local topA = M.ranked and M.ranked[1]
         local ratio = (topA and (topA.score or 0) > 0 and a.score) and (a.score / topA.score) or nil
         tt:AddLine(" ")
-        if ratio and M.ranked then
+        if more and ratio and M.ranked then
             local pos
             for i, r in ipairs(M.ranked) do if r == a then pos = i; break end end
             if pos == 1 then
@@ -1566,9 +1570,9 @@ function M:RowTip(row)
         if (a.minutes or 99) <= 5 then why[#why + 1] = "close by" end
         if a.rate and M.liveRate and a.rate >= M.liveRate * 1.1 then why[#why + 1] = "beats your current XP rate" end
         if a.group then why[#why + 1] = "needs a group, so it ranks lower while you are solo" end
-        if #why > 0 then tt:AddLine("Why: " .. table.concat(why, ", "), 0.7, 0.85, 0.7, true) end
-        if a.rate then tt:AddLine(("Doing just this earns about %s XP per hour."):format(M.Short(a.rate)), 0.65, 0.85, 1, true) end
-        if IsControlKeyDown and IsControlKeyDown() then
+        if more and #why > 0 then tt:AddLine("Why: " .. table.concat(why, ", "), 0.7, 0.85, 0.7, true) end
+        if more and a.rate then tt:AddLine(("Doing just this earns about %s XP per hour."):format(M.Short(a.rate)), 0.65, 0.85, 1, true) end
+        if more then
             tt:AddLine(" ")
             tt:AddLine("The numbers behind it", 0.8, 0.8, 0.85)
             tt:AddLine(("Value %d, score %.0f. The score is XP, weighed by distance, effort and your pace; the percentage on the list line compares it with your best pick."):format(a.value or 0, a.score or 0), 0.6, 0.6, 0.66, true)
@@ -1576,7 +1580,7 @@ function M:RowTip(row)
             if (M.restedFrac or 0) > 0 and a.kind == "objective" and (a.kills or 0) > 0 then tt:AddLine(("Rested XP: kills in this quest pay double until it runs out (%d%% of a level)."):format(floor(M.restedFrac * 100)), 0.65, 0.85, 1, true) end
             if a.aoe then tt:AddLine("Your class clears packs well, so this kill quest is ranked a little faster.", 0.65, 0.85, 1, true) end
         else
-            tt:AddLine("Hold Ctrl while hovering for the numbers.", 0.45, 0.45, 0.5)
+            tt:AddLine("Hold Shift for details.", 0.45, 0.45, 0.5)
         end
         if a.kind == "pickup" or a.kind == "unlock" or a.kind == "trainer" or a.kind == "dungeon" or a.kind == "flight" or a.kind == "hearth" then
             tt:AddLine("Click to set a map waypoint. Right-click for quest details and more.", 0.6, 0.9, 0.6)
