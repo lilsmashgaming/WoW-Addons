@@ -20,6 +20,13 @@ end)
 function ns:Start()
     if not ns.db then ns:InitDB() end
     ns.inCombat = InCombatLockdown and InCombatLockdown() or false
+    -- 0.29.1: the hooks on the game's item tooltips are switched off once while we check whether they cause the
+    -- "UnitPlayerControlled ... secret values" tooltip error. /et safe tooltip turns them back on.
+    if not ns.db.tipHooksOff then
+        ns.db.tipHooksOff = true
+        local g = ns.db.general
+        if g then g.off = g.off or {}; g.off.tooltip = true end
+    end
     ns:InitModules()
     ns:SyncKnownRows()
     for _, id in ipairs(ns.moduleOrder) do
