@@ -378,7 +378,9 @@ function M.Difficulty(rec, plvl)
         if tgt.lo then
             local tg = tgt.lo - plvl
             d.target = tgt.lo
-            if tg >= 5 then d.factor = d.factor * 0.35 elseif tg >= 3 then d.factor = d.factor * 0.7 end
+            -- the things you must kill are what actually hurt: 3 levels above you is already rough, 4 is a lot of deaths, 5 is not doable
+            if tg >= 5 then d.factor = d.factor * 0.15 elseif tg == 4 then d.factor = d.factor * 0.3 elseif tg == 3 then d.factor = d.factor * 0.6 end
+            if tg >= 3 and not d.why then d.why = ("the things you have to kill are level %d and you are %d"):format(tgt.lo, plvl) end
         end
     end
     if d.elite then d.why = "its targets are elite"
@@ -1140,11 +1142,11 @@ function M:Rank()
         -- quests that are simply too hard for you right now stay out of the list (they come back as you level)
         if not drop and not a.pin and not self.db.showHard then
             local tooHard = false
-            if a.kind == "objective" and a.hard and a.hard < 0.25 then tooHard = true
+            if a.kind == "objective" and a.hard and a.hard < 0.3 then tooHard = true
             elseif a.kind == "pickup" and a.quests and #a.quests > 0 then
                 tooHard = true
                 for _, q in ipairs(a.quests) do
-                    if not q.rec or M.Difficulty(q.rec, self.level).factor >= 0.25 then tooHard = false; break end
+                    if not q.rec or M.Difficulty(q.rec, self.level).factor >= 0.3 then tooHard = false; break end
                 end
             end
             if tooHard then drop = true; a.tooHard = true; self.hardCount = (self.hardCount or 0) + 1 end

@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Quest Compass: quests whose targets are well above you rank much lower and are hidden sooner (targets 3 levels above cost 40% of the value, 4 levels 70%, 5 levels 85%; anything under 30% of its value is hidden as too hard). Being right next to the quest no longer makes up for fighting level 38 mobs at level 34.
 - Quest Compass: where to go for more quests is now a clear line in the normal-size font ("For more quests, go to Undercity (24 ready, 5 min)", or "Out of quests here. Go to ..." when the zone is dry) instead of a small "Try ..." footnote.
 - Quest Compass: row tooltips are short by default (name, level and XP, who, how far) and show the detail (what it needs, how to do it, rank, the numbers) while you hold Shift. The quest item button lights up on hover and shows the item's own tooltip.
 - Quest Compass: the quest item button now sits above the rows, so clicking it uses the item instead of opening the quest log, and it fires once per click.
