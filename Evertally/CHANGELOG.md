@@ -3,6 +3,8 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Zone Guide: zones are now ranked by estimated XP per hour. Only quests at a good level for you count (up to 4 below to 1 above in full, 2-3 above at 60%; 4+ above is left out as too hard), quests already in your log count, quests from the same giver go faster, and the trip from where you stand is subtracted. Capital cities never rank. The advice lines now say how many quests fit, what is too hard, how far it is, and roughly how much XP/hr.
+- Quest Compass: the "go to ..." suggestion now follows the Zone Guide's pick instead of its own count, and only moves you when the other zone is clearly richer. The Quest Compass report lists the top three Zone Guide zones with their numbers.
 - Quest Compass: quests whose targets are well above you rank much lower and are hidden sooner (targets 3 levels above cost 40% of the value, 4 levels 70%, 5 levels 85%; anything under 30% of its value is hidden as too hard). Being right next to the quest no longer makes up for fighting level 38 mobs at level 34.
 - Quest Compass: where to go for more quests is now a clear line in the normal-size font ("For more quests, go to Undercity (24 ready, 5 min)", or "Out of quests here. Go to ..." when the zone is dry) instead of a small "Try ..." footnote.
 - Quest Compass: row tooltips are short by default (name, level and XP, who, how far) and show the detail (what it needs, how to do it, rank, the numbers) while you hold Shift. The quest item button lights up on hover and shows the item's own tooltip.

@@ -2479,30 +2479,24 @@ function M:ZonePlan(acts, p)
     if not (z and z.ZoneList and self.zone) then return nil end
     local ok, list = pcall(z.ZoneList, z, "fit")
     if not ok or not list or not list[1] then return nil end
-    local lvl = self.level or 1
-    local here
-    local top, topScore
+    -- the Zone Guide already ranks zones by estimated XP per hour (quests that fit your level, travel included),
+    -- so the Compass follows that pick instead of keeping a second opinion
+    local here, top
     for _, e in ipairs(list) do
         if e.zone == self.zone then here = e end
-    end
-    local maxMin = 25 - 10 * (1 - p)                              -- how far a better zone may be: Relaxed 15 min, Speedrun 25
-    for _, e in ipairs(list) do
-        if e.zone ~= self.zone and (e.ready or 0) > 0 then
-            -- level band: the quests you can do there must sit around your level, not far above or below it
-            local bandOk = (not e.rlo) or (e.rlo <= lvl + 4 and (e.rhi or e.rlo) >= lvl - 4)
-            local mins = e.travel and e.travel.min
-            -- near zones win: quests per minute of trip, with a fixed 5 minutes of hassle on every move
-            local sc = (e.ready or 0) / (5 + (mins or 12))
-            if bandOk and (not mins or mins <= maxMin) and (not topScore or sc > topScore) then top, topScore = e, sc end
-        end
+        if not top and e.zone ~= self.zone and (e.ready or 0) > 0 and not e.city then top = e end
     end
     if not top then return nil end
-    local hereReady = here and (here.ready or 0) or 0
     local mins = top.travel and top.travel.min
-    local margin = floor(8 - 6 * p + 0.5)                      -- Relaxed: 8 more quests elsewhere; Speedrun: 2
+    local maxMin = 25 - 10 * (1 - p)                              -- Relaxed 15 min away at most, Speedrun 25
+    if mins and mins > maxMin then return nil end
+    local hereReady = here and (here.ready or 0) or 0
     local dry = (#acts == 0) or (hereReady == 0 and (self.logCount or 0) == 0)
-    if dry or ((top.ready or 0) >= hereReady + margin) then
-        return { zone = top.zone, name = top.name, ready = top.ready or 0, minutes = mins, dry = dry }
+    -- stay unless the other zone is clearly richer: Relaxed needs 60% more XP/hr, Speedrun 15% more
+    local need = 1.15 + 0.45 * (1 - p)
+    local better = (not here) or ((top.score or 0) >= (here.score or 0) * need)
+    if dry or better then
+        return { zone = top.zone, name = top.name, ready = top.ready or 0, minutes = mins, dry = dry, xph = top.xph }
     end
     return nil
 end
@@ -3007,6 +3001,19 @@ function M:Probe()
     add("QuestieDB quest XP table: " .. (self.xpTable and (dn .. " quests (exact XP, no '~')") or "NOT available (XP is estimated)"))
     local pl = self.plan
     add("zone plan: " .. (pl and ((pl.dry and "zone dry, " or "") .. "move to " .. tostring(pl.name) .. " (" .. tostring(pl.ready) .. " ready)") or "stay here"))
+    do
+        local z = Z()
+        local okz, zl = false, nil
+        if z and z.ZoneList then okz, zl = pcall(z.ZoneList, z, "fit") end
+        if okz and zl then
+            for i = 1, math.min(3, #zl) do
+                local e = zl[i]
+                add(("zone guide #%d: %s  fit %d (comfy %d, stretch %d, too hard %d), hubs %d, log %d, xp %s, ~%s xp/hr, trip %s min"):format(
+                    i, tostring(e.name), e.ready or 0, e.comfy or 0, e.stretch or 0, e.hard or 0, e.hubs or 0, e.log or 0,
+                    tostring(math.floor(e.xp or 0)), tostring(math.floor(e.xph or 0)), tostring(e.travel and e.travel.min or "?")))
+            end
+        end
+    end
     for i, a in ipairs(self.ranked or {}) do
         if i > 8 then break end
         add(("%d. %s %s  min %.1f  xp %d  value %d  score %.1f  loc %s"):format(i, a.kind, a.title or "?", a.minutes or -1, floor(a.xp or 0), floor(a.value or 0), a.score or 0,

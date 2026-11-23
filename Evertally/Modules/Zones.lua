@@ -519,6 +519,31 @@ function M:OnLogUpdate()
     end
 end
 
+-- Capital cities: their quests are errands and class quests, never a place to level
+local CITY = { ["Undercity"] = true, ["Orgrimmar"] = true, ["Thunder Bluff"] = true, ["Stormwind City"] = true,
+    ["Ironforge"] = true, ["Darnassus"] = true, ["Silvermoon City"] = true, ["The Exodar"] = true }
+M.CITY = CITY
+
+-- XP a quest pays at this level; the Compass's own estimate (exact table when the quest database has it)
+function M:QuestXP(rec, level)
+    local NU = ns.NextUp
+    if NU and NU.EstXP then
+        local ok, xp = pcall(NU.EstXP, NU, rec, level)
+        if ok and type(xp) == "number" and xp > 0 then return xp end
+    end
+    return (rec.lvl or level) * 45
+end
+
+-- How a quest sits against your level. comfy = a good fight (up to 4 below, 1 above), stretch = 2-3 above, hard = 4+ above
+-- (not counted: too many deaths and slow kills), grey = worthless XP.
+function M.Fit(qlvl, level)
+    local gap = (qlvl or level) - level
+    if gap >= 4 then return "hard" end
+    if gap >= 2 then return "stretch" end
+    if M.Difficulty(qlvl, level) == "grey" or gap < -5 then return "grey" end
+    return "comfy"
+end
+
 function M:ComputeStats()
     local ix = self:BuildIndex()
     if not ix then return nil end
@@ -530,8 +555,9 @@ function M:ComputeStats()
     local stats, list = {}, {}
     for zone, quests in pairs(ix.byZone) do
         local s = { zone = zone, done = 0, log = 0, avail = 0, locked = 0, fit = 0, good = 0, ready = 0, lv = {}, states = {},
-                    rlo = nil, rhi = nil,
+                    rlo = nil, rhi = nil, comfy = 0, stretch = 0, hard = 0, hlo = nil, xpPool = 0, logXP = 0, hubs = 0,
                     friendly = 0, hostile = 0 }
+        local hubSeen = {}
         for _, rec in ipairs(quests) do
             local c = rec.start and rec.start[1]
             if c and #c > 0 and not rec.repeatable then
@@ -543,18 +569,30 @@ function M:ComputeStats()
             end
             s.states[rec.id] = { st, why }
             if st == "done" then s.done = s.done + 1
-            elseif st == "log" then s.log = s.log + 1
+            elseif st == "log" then
+                s.log = s.log + 1
+                -- a quest already in your log is worth its XP unless it is far above you
+                local fitc = M.Fit(rec.lvl, P.level)
+                s.logXP = s.logXP + self:QuestXP(rec, P.level) * ((fitc == "hard") and 0.3 or 1)
             elseif st == "available" then
                 s.avail = s.avail + 1
-                local c = M.Difficulty(rec.lvl, P.level)
-                if c == "yellow" then s.fit = s.fit + 1
-                elseif c == "orange" then s.fit = s.fit + 0.75
-                elseif c == "green" then s.fit = s.fit + 0.35 end
-                if c ~= "grey" then
+                local fitc = M.Fit(rec.lvl, P.level)
+                if fitc == "comfy" or fitc == "stretch" then
+                    local w = (fitc == "comfy") and 1 or 0.6
+                    if fitc == "comfy" then s.comfy = s.comfy + 1 else s.stretch = s.stretch + 1 end
+                    s.fit = s.fit + w
                     s.ready = s.ready + 1
+                    s.xpPool = s.xpPool + self:QuestXP(rec, P.level) * w
                     s.rlo = s.rlo and min(s.rlo, rec.lvl) or rec.lvl
                     s.rhi = s.rhi and max(s.rhi, rec.lvl) or rec.lvl
-                    if c == "yellow" or c == "orange" then s.good = s.good + 1 end
+                    if fitc == "comfy" then s.good = s.good + 1 end
+                    -- quest givers: quests that share a giver are one stop
+                    local npc = rec.start and rec.start[1] and rec.start[1][1]
+                    local key = npc or ("q" .. rec.id)
+                    if not hubSeen[key] then hubSeen[key] = true; s.hubs = s.hubs + 1 end
+                elseif fitc == "hard" then
+                    s.hard = s.hard + 1
+                    s.hlo = s.hlo and min(s.hlo, rec.lvl) or rec.lvl
                 end
             elseif st == "locked" then s.locked = s.locked + 1
             elseif st == "skipped" then s.skipped = (s.skipped or 0) + 1 end
@@ -574,6 +612,7 @@ function M:ComputeStats()
             local g = s.friendly + s.hostile
             s.enemy = (not s.category) and (g >= 5) and (s.hostile / g > 0.7) or false
             s.name = self:ZoneName(zone)
+            s.city = CITY[s.name] or false
             stats[zone] = s
             list[#list + 1] = s
         end
@@ -681,22 +720,39 @@ local function minutesText(m)
 end
 M.MinutesText = minutesText
 
--- fills s.score, s.travel and s.pros / s.cons (lists of short sentences)
+-- fills s.score (estimated XP per hour), s.travel and s.pros / s.cons (lists of short sentences).
+-- The estimate: XP of the quests that fit your level (full for a good fight, 60% for a stretch) plus the XP of quests already in
+-- your log, over the time it takes: the trip, a few minutes to settle in, and about 4.5-8 minutes per quest (less when many
+-- quests share a giver). A zone with under 45 minutes of work is discounted: you would be moving again soon.
+local WORK_MIN, WORK_MAX, SETTLE = 4.5, 8, 3
 function M:Advice(s)
     local P = self.profile or self:Profile()
     local tr = self:TravelEstimate(s.zone)
     s.travel = tr
-    local value = (s.fit or 0) + LOG_WEIGHT * (s.log or 0)
-    s.score = value - ((tr.min and MIN_PENALTY * tr.min) or 0)
+    local nq = (s.comfy or 0) + (s.stretch or 0)
+    local hubs = max(1, s.hubs or 1)
+    local per = math.max(WORK_MIN, math.min(WORK_MAX, 8 - 0.7 * (nq / hubs)))
+    local work = nq * per + (s.log or 0) * 6                   -- minutes of questing available here
+    local trip = tr.min or 12
+    local xp = (s.xpPool or 0) + (s.logXP or 0)
+    local minutes = trip + SETTLE + work
+    local xph = (minutes > 0) and (xp / minutes * 60) or 0
+    local sustain = math.min(1, work / 45) ^ 0.5
+    s.xph, s.work, s.xp = xph, work, xp
+    s.score = xph * sustain
     local pros, cons = {}, {}
-    if (s.ready or 0) > 0 then
-        pros[#pros + 1] = string.format("%d quest%s you can do now (levels %d-%d)", s.ready, s.ready == 1 and "" or "s", s.rlo or s.lo, s.rhi or s.hi)
+    if nq > 0 then
+        pros[#pros + 1] = string.format("%d quest%s at a good level for you (levels %d-%d)", nq, nq == 1 and "" or "s", s.rlo or 0, s.rhi or 0)
+        if hubs > 0 and nq / hubs >= 3 then pros[#pros + 1] = string.format("Tight: %d quests from only %d quest givers", nq, hubs) end
     else
-        cons[#cons + 1] = "No quests ready for your level yet"
+        cons[#cons + 1] = "No quests at a good level for you yet"
     end
+    if xp > 0 then pros[#pros + 1] = string.format("About %s XP of quests, roughly %s XP/hr (an estimate)", M.Short(xp), M.Short(xph)) end
     if (s.log or 0) > 0 then
         pros[#pros + 1] = string.format("%d quest%s already in your log %s here", s.log, s.log == 1 and "" or "s", s.log == 1 and "is" or "are")
     end
+    if (s.hard or 0) > 0 then cons[#cons + 1] = string.format("%d more are too hard for now (level %d and up)", s.hard, s.hlo or 0) end
+    if nq > 0 and work < 30 then cons[#cons + 1] = string.format("Only about %d minutes of quests: you would be moving on soon", floor(work + 0.5)) end
     if tr.kind == "here" then pros[#pros + 1] = "You are standing in this zone"
     elseif tr.min then
         local how = (tr.kind == "fly") and " (flying)" or (tr.kind == "boat" and " (boat or zeppelin)" or " (on foot)")
@@ -706,9 +762,16 @@ function M:Advice(s)
     else
         cons[#cons + 1] = "Travel time unknown (open a flight map once so I can learn your paths)"
     end
-    if P and s.rlo and P.level < s.rlo then cons[#cons + 1] = "Your level is below the zone's range" end
+    if P and s.rlo and P.level < s.rlo - 1 then cons[#cons + 1] = "Your level is below the zone's range" end
     s.pros, s.cons = pros, cons
     return s
+end
+
+function M.Short(n)
+    n = n or 0
+    if n >= 1000000 then return ("%.1fM"):format(n / 1000000) end
+    if n >= 1000 then return ("%dk"):format(floor(n / 1000 + 0.5)) end
+    return tostring(floor(n))
 end
 
 -- the best zones right now, with advice filled in (cached with the stats)
@@ -727,14 +790,14 @@ function M:Verdict(s)
         if (s.log or 0) > 0 then bits[#bits + 1] = s.log .. " of your logged quests are here" end
         if s.travel and s.travel.kind == "here" then bits[#bits + 1] = "you are already here"
         elseif s.travel and s.travel.min and s.travel.min <= 14 then bits[#bits + 1] = "it is a short trip" end
-        bits[#bits + 1] = (s.ready or 0) .. " quests are ready for you"
+        bits[#bits + 1] = ((s.comfy or 0) + (s.stretch or 0)) .. " quests fit your level, about " .. M.Short(s.xph or 0) .. " XP/hr"
         local txt = "Best pick right now: " .. table.concat(bits, ", ") .. "."
         if second then txt = txt .. " Next best: " .. second.name .. "." end
         return txt
     end
     local why = {}
     if (top.log or 0) > (s.log or 0) then why[#why + 1] = string.format("%d more of your logged quests", top.log - (s.log or 0)) end
-    if (top.ready or 0) >= (s.ready or 0) + 3 then why[#why + 1] = string.format("%d more quests ready", top.ready - (s.ready or 0)) end
+    if (top.xph or 0) >= (s.xph or 0) * 1.2 then why[#why + 1] = string.format("about %s more XP per hour", M.Short((top.xph or 0) - (s.xph or 0))) end
     local tm, sm = top.travel and top.travel.min, s.travel and s.travel.min
     if tm and sm and sm - tm >= 5 then why[#why + 1] = string.format("%d min closer", floor(sm - tm + 0.5)) end
     if #why == 0 then
@@ -757,7 +820,7 @@ function M:ZoneList(filter)
             include = (s.category == "profession") and (not skillId or not P or not P.skills or P.skills[skillId] ~= nil)
                 or (s.category == "class" and CATEGORY[s.zone][2] == (P and P.classFile))
         elseif s.category then include = false
-        elseif filter == "fit" then include = (not s.dungeon) and (not s.enemy) and ((s.fit >= 3 and s.avail > 0) or s.log > 0 or (s.zone == self:CurrentZone() and (s.ready or 0) > 0))
+        elseif filter == "fit" then include = (not s.dungeon) and (not s.enemy) and (not s.city) and ((s.fit >= 3 and s.avail > 0) or s.log > 0 or (s.zone == self:CurrentZone() and (s.ready or 0) > 0))
         elseif filter == "progress" then include = (not s.dungeon) and (not s.enemy) and s.done > 0 and s.done < s.total
         elseif filter == "almost" then include = (not s.dungeon) and (not s.enemy) and s.total >= 3 and s.pct >= 0.5 and s.pct < 1
         elseif filter == "dungeons" then include = s.dungeon
