@@ -961,6 +961,7 @@ end
 
 function M:HookTooltips()
     if self.tipHooked or (ns.Off and ns.Off("tooltip")) then return end
+    if self.HookBagTip then self:HookBagTip() end
     local TDP, ET = _G.TooltipDataProcessor, _G.Enum and Enum.TooltipDataType
     if TDP and TDP.AddTooltipPostCall and ET and ET.Item then
         self.tipHooked = true

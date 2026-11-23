@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Taint: the hooks Evertally puts on the game's own tooltip (item price lines, Shift stack value) are now all behind the "tooltip" safe switch (/et safe tooltip), so they can be turned off together to check whether they cause the "UnitPlayerControlled ... secret values" tooltip error.
 - Taint: every Evertally tooltip now uses its own tooltip frame instead of the game's shared one. Touching the shared tooltip left it tainted, which made the game's player/NPC tooltips fail with "UnitPlayerControlled ... secret values" errors. Item price lines on the game's own item tooltips are unchanged.
 - Taint: the AFK check (Pace, Purse) and the movement-speed checks (Fishing prompt, Travel) no longer compare values the game hides; they were being blocked about once a second.
 - Debug window: fixed a Lua error ("attempt to index local 's' (a secret string value)") when opening a report while the game had hidden one of the names in it; those lines now show "(hidden by the game)".

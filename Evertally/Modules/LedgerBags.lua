@@ -279,7 +279,10 @@ end)
 ---------------------------------------------------------------------
 -- Tooltip: hold Shift for the whole stack
 ---------------------------------------------------------------------
-if _G.GameTooltip and _G.hooksecurefunc then
+-- hooks the game's own tooltip, so it is set up on enable (and skipped by /et safe tooltip), not when the file loads
+function M:HookBagTip()
+    if self.bagTipHooked or not (_G.GameTooltip and _G.hooksecurefunc) then return end
+    self.bagTipHooked = true
     pcall(hooksecurefunc, _G.GameTooltip, "SetBagItem", function(_, bag, slot) M.tipBag, M.tipSlot = bag, slot end)
     if _G.GameTooltip.HookScript then
         pcall(_G.GameTooltip.HookScript, _G.GameTooltip, "OnHide", function() M.tipBag, M.tipSlot = nil, nil end)
