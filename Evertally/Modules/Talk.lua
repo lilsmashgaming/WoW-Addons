@@ -1088,11 +1088,12 @@ function M:ScheduleRestore()
     if C_Timer and C_Timer.After then C_Timer.After(0.25, go) else go() end
 end
 
+local hookedBlizz = setmetatable({}, { __mode = "k" })     -- our own record: never write fields onto the game's frames
 function M:HookBlizzard()
     for _, name in ipairs(BLIZZ) do
         local bf = _G[name]
-        if bf and bf.HookScript and not bf.etHooked then
-            bf.etHooked = true
+        if bf and bf.HookScript and not hookedBlizz[bf] then
+            hookedBlizz[bf] = true
             bf:HookScript("OnShow", function()
                 if M.enabled and M.frame and M.frame:IsShown() then M:Suppress(true) end
             end)

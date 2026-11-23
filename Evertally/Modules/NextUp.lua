@@ -282,7 +282,7 @@ end
 ---------------------------------------------------------------------
 local BLIZZ_TRACKERS = { "QuestWatchFrame", "ObjectiveTrackerFrame", "WatchFrame" }
 function M:ApplyBlizzard()
-    local hide = self.enabled and self.db.show and self.db.hideBlizzard
+    local hide = self.enabled and self.db.show and self.db.hideBlizzard and not (ns.Off and ns.Off("tracker"))
     self.hidden = self.hidden or {}
     for _, name in ipairs(BLIZZ_TRACKERS) do
         local f = _G[name]

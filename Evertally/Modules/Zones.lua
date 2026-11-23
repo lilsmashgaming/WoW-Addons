@@ -16,7 +16,7 @@ local M = ns:NewModule("zones", "Zone Guide", {
         sort = "level",         -- level | nearest
         hideTrivial = true,     -- hide grey quests from "available"
         showFuture = false,     -- show locked quests that are far above your level
-        openMap = true,         -- open the world map when a waypoint is set
+        openMap = false,        -- open the world map when a waypoint is set (off: opening it from an addon can taint the map)
     },
     options = {
         { type = "cycle", key = "listFilter", label = "Zone list shows", choices = {
@@ -26,7 +26,7 @@ local M = ns:NewModule("zones", "Zone Guide", {
             { "level", "By level" }, { "nearest", "Nearest first" } } },
         { type = "check", key = "showFuture", label = "Show locked quests far above my level" },
         { type = "check", key = "hideTrivial", label = "Hide grey (trivial) quests from Available" },
-        { type = "check", key = "openMap", label = "Open the world map when I set a waypoint" },
+        { type = "check", key = "openMap", label = "Open the world map when I set a waypoint (can cause \"blocked action\" warnings)" },
     },
 })
 ns.Zones = M
@@ -929,7 +929,7 @@ end
 -- Open the world map on a given map so the waypoint is visible. The Zone Guide steps aside
 -- (it would sit on top of the map) and comes back when the map is closed.
 function M:ShowMap(uiMap)
-    if self.db.openMap == false or not uiMap or (ns.Off and ns.Off("map")) then return end
+    if not self.db.openMap or not uiMap or (ns.Off and ns.Off("map")) then return end
     if InCombatLockdown and InCombatLockdown() then return end
     pcall(function()
         local UI = self.UI
@@ -954,6 +954,7 @@ function M:ShowMap(uiMap)
 end
 
 -- Open the game's quest log on one of your logged quests. The Zone Guide steps aside like it does for the map.
+M.hookedFrames = setmetatable({}, { __mode = "k" })
 function M:OpenQuest(questId)
     if InCombatLockdown and InCombatLockdown() then return false end
     local idx = C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questId)
@@ -976,8 +977,8 @@ function M:OpenQuest(questId)
         UI.frame:Hide()
         UI.hiddenForMap = true
         for _, fr in ipairs({ _G.WorldMapFrame, _G.QuestLogFrame }) do
-            if fr and fr.HookScript and not fr.evertallyHooked then
-                fr.evertallyHooked = true
+            if fr and fr.HookScript and not M.hookedFrames[fr] then
+                M.hookedFrames[fr] = true                       -- kept in our own table: never write fields onto the game's frames
                 fr:HookScript("OnHide", function()
                     local u = M.UI
                     if u and u.hiddenForMap and u.frame then u.hiddenForMap = false; u.frame:Show() end
@@ -1103,6 +1104,7 @@ function M:Invalidate()
 end
 
 function M:OnEnable()
+    if not self.db.openMapMigrated then self.db.openMapMigrated = true; self.db.openMap = false end   -- 0.29.1: map opening starts off
     self:RegisterEvent("QUEST_LOG_UPDATE", "OnLogUpdate")
     self:RegisterEvent("QUEST_TURNED_IN", "OnTurnIn")
     self:RegisterEvent("QUEST_ACCEPTED", "Invalidate")

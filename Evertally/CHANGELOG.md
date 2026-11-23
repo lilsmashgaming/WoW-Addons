@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Audit: the Zone Guide no longer opens the world map on its own by default (it can leave the game's map tainted; turn it back on in the Zone Guide settings). New safe switch /et safe tracker covers hiding Blizzard's quest tracker. Evertally no longer writes marker fields onto Blizzard frames (it keeps its own record instead).
 - Taint: Quest Compass waypoints no longer open the world map. Opening the map from addon code can leave the game's map and pin-sharing tainted ("Evertally has been blocked from an action only available to the Blizzard UI" when you pin and share a map point). The Zone Guide's own "open the map" now also honours /et safe map.
 - Tooltips: holding Shift on an item in Evertally's own tooltips (quest rewards in Talk, the Ledger, fishing gear) shows the comparison with what you are wearing again.
 - Taint: the hooks on the game's item tooltips (price lines, Shift stack value) start switched off, once, to confirm they cause the player/NPC tooltip error. Turn them back on with /et safe tooltip, then /reload.
