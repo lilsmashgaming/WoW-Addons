@@ -28,7 +28,10 @@ function D:TrailReport()
 end
 
 local function clean(s)
+    -- the game hides some strings from addons ("secret" values); they cannot be searched or edited, so show a stand-in
+    if issecretvalue and issecretvalue(s) then return "(hidden by the game)" end
     s = tostring(s or "")
+    if issecretvalue and issecretvalue(s) then return "(hidden by the game)" end
     s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|H.-|h(.-)|h", "%1")
     -- a lone "|" in an edit box starts a formatting code and can blank the whole box; "||" shows as one "|"
     s = s:gsub("|", "||")
