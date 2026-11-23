@@ -4,6 +4,7 @@
 --   * the Find list needs nothing bundled: NPCs, locations and trainer ranks ("Artisan Enchanter") come from QuestieDB
 -- This file: data, pins, services index. The window, the add/edit dialog and export/import are in HandyUI.lua.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local W, Art, Z = ns.Widgets, ns.Art, ns.Zones
 local floor, max, min, abs, sqrt, sin, cos = math.floor, math.max, math.min, math.abs, math.sqrt, math.sin, math.cos
 

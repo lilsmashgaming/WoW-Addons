@@ -1,6 +1,7 @@
 -- Ledger pages: the tab strip and the Overview / Crafting / Sales / Learned pages that sit beside the Market page.
 -- Only what the character really has is shown: crafting lists the recipes this character learned, nothing else.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local M = ns.Auction
 if not M then return end
 local ACCENT = { 0.91, 0.70, 0.31 }

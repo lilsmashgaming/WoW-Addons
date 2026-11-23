@@ -1,6 +1,7 @@
 -- Ledger: what your bags are worth, shift-for-stack tooltips, and the tab on the auction house window.
 -- Read-only: it only reads your bags, your saved scans and the auction window's frames. It never clicks, buys, bids or posts.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local M = ns.Auction
 if not M then return end
 local floor, min, max = math.floor, math.min, math.max
@@ -279,9 +280,9 @@ end)
 -- Tooltip: hold Shift for the whole stack
 ---------------------------------------------------------------------
 if _G.GameTooltip and _G.hooksecurefunc then
-    pcall(hooksecurefunc, GameTooltip, "SetBagItem", function(_, bag, slot) M.tipBag, M.tipSlot = bag, slot end)
-    if GameTooltip.HookScript then
-        pcall(GameTooltip.HookScript, GameTooltip, "OnHide", function() M.tipBag, M.tipSlot = nil, nil end)
+    pcall(hooksecurefunc, _G.GameTooltip, "SetBagItem", function(_, bag, slot) M.tipBag, M.tipSlot = bag, slot end)
+    if _G.GameTooltip.HookScript then
+        pcall(_G.GameTooltip.HookScript, _G.GameTooltip, "OnHide", function() M.tipBag, M.tipSlot = nil, nil end)
     end
 end
 
@@ -295,7 +296,8 @@ function M:TipStack(itemID)
         if ok and type(info) == "table" and info.itemID == itemID and safe(info.stackCount) then return tonumber(info.stackCount) end
     end
     -- the button under the mouse knows its own bag and slot; this does not depend on the order the tooltip hooks run in
-    local owner = GameTooltip and GameTooltip.GetOwner and GameTooltip:GetOwner()
+    local gt = _G.GameTooltip                          -- the game's own tooltip: the bag slot under the mouse
+    local owner = gt and gt.GetOwner and gt:GetOwner()
     if owner then
         local okB, bag = pcall(function()
             if owner.GetBagID then return owner:GetBagID() end
@@ -323,10 +325,14 @@ end
 local mod = CreateFrame("Frame")
 mod:RegisterEvent("MODIFIER_STATE_CHANGED")
 mod:SetScript("OnEvent", function(_, _, key)
-    if not (key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL") or not (GameTooltip and GameTooltip:IsShown()) then return end
-    local owner = GameTooltip:GetOwner()
-    local onEnter = owner and owner.GetScript and owner:GetScript("OnEnter")
-    if onEnter then pcall(onEnter, owner) elseif GameTooltip.RefreshData then pcall(GameTooltip.RefreshData, GameTooltip) end
+    if not (key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL") then return end
+    for _, tip in ipairs({ GameTooltip, _G.GameTooltip }) do          -- ours (ledger rows) and the game's (bag items)
+        if tip and tip:IsShown() then
+            local owner = tip:GetOwner()
+            local onEnter = owner and owner.GetScript and owner:GetScript("OnEnter")
+            if onEnter then pcall(onEnter, owner) elseif tip.RefreshData then pcall(tip.RefreshData, tip) end
+        end
+    end
 end)
 
 ---------------------------------------------------------------------

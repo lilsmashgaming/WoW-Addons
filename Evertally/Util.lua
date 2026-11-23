@@ -2,6 +2,24 @@
 local ADDON, ns = ...
 local floor, abs = math.floor, math.abs
 
+-- Evertally's own tooltip. Using the game's shared GameTooltip from addon code leaves it "tainted", and the game then
+-- refuses to read hidden values when it draws a player or NPC tooltip (the "UnitPlayerControlled ... secret values" error).
+function ns.OwnTooltip()
+    if ns.ownTip then return ns.ownTip end
+    local tip = CreateFrame("GameTooltip", "EvertallyTooltip", UIParent, "GameTooltipTemplate")
+    tip:SetFrameStrata("TOOLTIP")
+    ns.ownTip = tip
+    return tip
+end
+
+-- AFK flag that never touches a hidden value (the game hides some unit state from addons)
+function ns.IsAFK()
+    if not UnitIsAFK then return false end
+    local ok, v = pcall(UnitIsAFK, "player")
+    if not ok or (issecretvalue and issecretvalue(v)) then return false end
+    return v and true or false
+end
+
 ---------------------------------------------------------------------
 -- Formatting
 ---------------------------------------------------------------------

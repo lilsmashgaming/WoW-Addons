@@ -5,6 +5,7 @@
 --   * `/et ah price <item>` shows what is saved; the debug panel's Auctions button shows how the last scan went
 -- Everything is guarded, because the Forever client's exact behaviour is verified in game, not assumed.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local F = ns.Format
 local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 

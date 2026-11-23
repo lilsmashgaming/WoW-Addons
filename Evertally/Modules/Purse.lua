@@ -63,7 +63,7 @@ end
 function M:ResetData()
     self:NewChar(fresh())
     self.last = GetMoney()
-    self.clock:SetAFK(self.db.afkPause and UnitIsAFK("player") and true or false)
+    self.clock:SetAFK(self.db.afkPause and ns.IsAFK() and true or false)
 end
 
 function M:OnRestore() self.last = GetMoney() end
@@ -80,7 +80,7 @@ function M:OnEnable()
         self:Bind()
     end
     self.last = GetMoney()
-    self.clock:SetAFK(self.db.afkPause and UnitIsAFK("player") and true or false)
+    self.clock:SetAFK(self.db.afkPause and ns.IsAFK() and true or false)
     self:HookRepairs()
     self:HookMail()
     self:RegisterEvent("PLAYER_MONEY", "OnMoney")
@@ -123,7 +123,7 @@ end
 
 function M:OnFlags(event, unit)
     if unit == nil or unit == "player" then
-        self.clock:SetAFK(self.db.afkPause and UnitIsAFK("player") and true or false)
+        self.clock:SetAFK(self.db.afkPause and ns.IsAFK() and true or false)
     end
 end
 

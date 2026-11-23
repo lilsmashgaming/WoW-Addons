@@ -1,5 +1,6 @@
 -- Minimap button: left-click opens the Zone Guide, right-click opens a small menu, drag to move it around the minimap.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local M = {}
 ns.Minimap = M
 local rad, deg, cos, sin, atan2 = math.rad, math.deg, math.cos, math.sin, math.atan2 or function(y, x) return math.atan(y, x) end

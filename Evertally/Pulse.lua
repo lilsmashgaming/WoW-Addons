@@ -1,6 +1,7 @@
 -- Evertally Pulse: a thin always-visible line with a speed gauge for XP/hr and gold/hr.
 -- The full tracker windows stay available (Settings > General > Tracker display).
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local P = {}
 ns.Pulse = P
 local F = ns.Format

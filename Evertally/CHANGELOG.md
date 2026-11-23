@@ -3,6 +3,8 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Taint: every Evertally tooltip now uses its own tooltip frame instead of the game's shared one. Touching the shared tooltip left it tainted, which made the game's player/NPC tooltips fail with "UnitPlayerControlled ... secret values" errors. Item price lines on the game's own item tooltips are unchanged.
+- Taint: the AFK check (Pace, Purse) and the movement-speed checks (Fishing prompt, Travel) no longer compare values the game hides; they were being blocked about once a second.
 - Debug window: fixed a Lua error ("attempt to index local 's' (a secret string value)") when opening a report while the game had hidden one of the names in it; those lines now show "(hidden by the game)".
 - Quest Compass: setting a waypoint from a row (left-click on a pick-up, or right-click > Set map waypoint) now also opens the world map on that spot, like the Zone Guide does. It still skips this in combat or if you turned off opening the map.
 - Zone Guide: zones are now ranked by estimated XP per hour. Only quests at a good level for you count (up to 4 below to 1 above in full, 2-3 above at 60%; 4+ above is left out as too hard), quests already in your log count, quests from the same giver go faster, and the trip from where you stand is subtracted. Capital cities never rank. The advice lines now say how many quests fit, what is too hard, how far it is, and roughly how much XP/hr.

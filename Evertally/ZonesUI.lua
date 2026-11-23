@@ -1,5 +1,6 @@
 -- Zone Guide window (the Zones module's UI): tabs on top, zone list (left), where-to-go detail (right).
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local W = ns.Widgets
 local Art = ns.Art
 local Z = ns.Zones

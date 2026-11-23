@@ -398,7 +398,7 @@ function T:Speed()
     local run
     if GetUnitSpeed then
         local ok, _, r = pcall(GetUnitSpeed, "player")
-        if ok and r and r > 0 then run = r end
+        if ok and type(r) == "number" and not (issecretvalue and issecretvalue(r)) and r > 0 then run = r end
     end
     return run or DEFAULT_SPEED
 end

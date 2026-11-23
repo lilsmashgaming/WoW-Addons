@@ -55,7 +55,7 @@ function M:ResetData()
     self:NewChar(fresh())
     self.samples = {}
     self:SyncBaseline()
-    self.clock:SetAFK(self.db.afkPause and UnitIsAFK("player") and true or false)
+    self.clock:SetAFK(self.db.afkPause and ns.IsAFK() and true or false)
 end
 
 function M:OnRestore()
@@ -83,7 +83,7 @@ function M:OnEnable()
         self:Bind()
     end
     self:SyncBaseline()
-    self.clock:SetAFK(self.db.afkPause and UnitIsAFK("player") and true or false)
+    self.clock:SetAFK(self.db.afkPause and ns.IsAFK() and true or false)
     self:RegisterEvent("PLAYER_XP_UPDATE", "OnXP")
     self:RegisterEvent("PLAYER_LEVEL_UP", "OnLevelUp")
     self:RegisterEvent("PLAYER_FLAGS_CHANGED", "OnFlags")
@@ -104,7 +104,7 @@ end
 
 function M:OnFlags(event, unit)
     if unit == nil or unit == "player" then
-        self.clock:SetAFK(self.db.afkPause and UnitIsAFK("player") and true or false)
+        self.clock:SetAFK(self.db.afkPause and ns.IsAFK() and true or false)
     end
 end
 
@@ -151,7 +151,7 @@ function M:StartLevelClock()
         if M.lvlAcc < 1 then return end
         local d = M.lvlAcc; M.lvlAcc = 0
         if d > 5 then return end                        -- a long hitch or loading screen is not played time
-        if UnitIsAFK and UnitIsAFK("player") then return end
+        if ns.IsAFK() then return end
         local r = M:LevelRec()
         r.secs = r.secs + d
     end)

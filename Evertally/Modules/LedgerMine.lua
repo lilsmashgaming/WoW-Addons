@@ -3,6 +3,7 @@
 -- The only thing it can do to an auction is cancel ONE you selected, after you confirm in a pop-up: one click, one cancel.
 -- It never posts, buys, bids or changes a price. The refresh button asks the game for your list once per click.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local M = ns.Auction
 if not M then return end
 local floor, min, max = math.floor, math.min, math.max

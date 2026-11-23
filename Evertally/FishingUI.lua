@@ -1,5 +1,6 @@
 -- Fishing: the journal page (hub), the "equip your pole?" prompt and the proximity watcher. Data and gear logic: Modules/Fishing.lua.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local M = ns.Fishing
 if not M then return end
 local floor, max, min = math.floor, math.max, math.min
@@ -742,7 +743,7 @@ function M:Watch()
     if nowT < (self.promptAfter or 0) then return end
     if InCombatLockdown and InCombatLockdown() then return end
     if IsMounted and IsMounted() then return end
-    if GetUnitSpeed then local ok, sp = pcall(GetUnitSpeed, "player"); if ok and type(sp) == "number" and sp > 0 then return end end
+    if GetUnitSpeed then local ok, sp = pcall(GetUnitSpeed, "player"); if ok and type(sp) == "number" and not (issecretvalue and issecretvalue(sp)) and sp > 0 then return end end
     if self:Wearing() then return end
     local g = self:GearRec()
     if not next(g.set) and not self:FindPoleInBags() then return end

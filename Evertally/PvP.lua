@@ -6,6 +6,7 @@
 --   the native PVPRankFrame (Character window, PvP tab)               rank name, points toward the next rank, weekly cap, next reward
 -- The rank name and cap exist only as text in that frame, so Evertally reads the text and remembers it; nothing is guessed.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local P = {}
 ns.PvP = P
 local floor, max, min = math.floor, math.max, math.min

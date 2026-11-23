@@ -1,6 +1,7 @@
 -- Evertally widgets: tiny flat controls with no Blizzard template dependencies,
 -- so they keep working if the client's stock templates change.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local floor = math.floor
 
 local W = {}

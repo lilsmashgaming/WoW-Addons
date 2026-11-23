@@ -7,6 +7,7 @@
 -- Data: your quest log, QuestieDB (quest, NPC and object locations) and the Zone Guide travel estimates.
 -- Quest XP for quests you have not accepted yet is an estimate (marked "~") that learns from the quests you do accept.
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local Art = ns.Art
 local W = ns.Widgets
 local floor, max, min, abs, sqrt = math.floor, math.max, math.min, math.abs, math.sqrt

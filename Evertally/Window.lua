@@ -2,6 +2,7 @@
 -- Rows come from modules; any row can live in any window, so one docked panel can be
 -- split into several independent windows (each with its own size, scale, opacity, rows).
 local ADDON, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local Media, F, W = ns.Media, ns.Format, ns.Widgets
 local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 

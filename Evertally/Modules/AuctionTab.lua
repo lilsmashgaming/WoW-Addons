@@ -1,6 +1,7 @@
 -- Evertally tab for the auction house: scan control, item search, price history chart.
 -- Read-only. It only shows data saved by the Auctions module; it never queries, buys, bids or posts.
 local _, ns = ...
+local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local M = ns.Auction
 if not M then return end
 
