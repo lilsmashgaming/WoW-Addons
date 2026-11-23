@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Quest Compass: where to go for more quests is now a clear line in the normal-size font ("For more quests, go to Undercity (24 ready, 5 min)", or "Out of quests here. Go to ..." when the zone is dry) instead of a small "Try ..." footnote.
 - Quest Compass: row tooltips are short by default (name, level and XP, who, how far) and show the detail (what it needs, how to do it, rank, the numbers) while you hold Shift. The quest item button lights up on hover and shows the item's own tooltip.
 - Quest Compass: the quest item button now sits above the rows, so clicking it uses the item instead of opening the quest log, and it fires once per click.
 - Pace: the time-to-level number now uses this level's pace by default instead of the whole-session average, which idle time and travel dragged far too low (20 hours when it was a few). Existing installs switch over once; you can still pick another in the Pace settings.

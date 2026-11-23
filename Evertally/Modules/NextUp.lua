@@ -1360,11 +1360,11 @@ function M:Frame()
     f.hero2:SetJustifyH("LEFT")
     f.hero2:SetTextColor(0.75, 0.75, 0.8)
     f.heads = {}
-    f.plan = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    f.plan:SetTextColor(0.55, 0.85, 1)
+    f.plan = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.plan:SetTextColor(0.45, 0.85, 1)
     f.plan:SetWidth(PANEL_W - 28)
     f.plan:SetJustifyH("LEFT")
-    if f.plan.SetWordWrap then f.plan:SetWordWrap(false) end
+    if f.plan.SetWordWrap then f.plan:SetWordWrap(true) end
     f.fund = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     f.fund:SetTextColor(0.95, 0.8, 0.35)
     f.fund:SetWidth(PANEL_W - 28)
@@ -2740,9 +2740,12 @@ function M:Render()
         f.plan:ClearAllPoints()
         f.plan:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -y)
         local when = pl.minutes and (", " .. fmtMin(pl.minutes)) or ""
-        f.plan:SetText((pl.dry and "Zone dry: " or "Try ") .. tostring(pl.name) .. " - " .. pl.ready .. " ready" .. when)
+        -- say it as a step: where to go for more quests, how many are waiting there, and how far
+        local head = pl.dry and "Out of quests here. Go to " or "For more quests, go to "
+        f.plan:SetText(head .. tostring(pl.name) .. " (" .. pl.ready .. " ready" .. when .. ")")
+        f.plan:SetWordWrap(true)
         f.plan:Show()
-        y = y + 18
+        y = y + max(20, (f.plan:GetStringHeight() or 14) + 6)
     else
         f.plan:Hide()
     end
