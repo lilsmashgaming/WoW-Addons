@@ -929,7 +929,7 @@ end
 -- Open the world map on a given map so the waypoint is visible. The Zone Guide steps aside
 -- (it would sit on top of the map) and comes back when the map is closed.
 function M:ShowMap(uiMap)
-    if self.db.openMap == false or not uiMap then return end
+    if self.db.openMap == false or not uiMap or (ns.Off and ns.Off("map")) then return end
     if InCombatLockdown and InCombatLockdown() then return end
     pcall(function()
         local UI = self.UI

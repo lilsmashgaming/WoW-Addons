@@ -1349,7 +1349,7 @@ function M:Frame()
             local zz = Z()
             local qid = a.rec and a.rec.id
             if qid and a.kind ~= "pickup" and a.kind ~= "unlock" and zz and zz.OpenQuest and zz:OpenQuest(qid) then return end
-            if zz and zz.Waypoint and a.loc then zz:Waypoint(a.loc) end
+            if zz and zz.Waypoint and a.loc then zz:Waypoint(a.loc, false) end
         end)
         b:Hide()
         f.rows[i] = b
@@ -2435,7 +2435,7 @@ function M:RowMenu(row, a)
     local zz = Z()
     local items = { { text = a.kind == "pickup" and ("Pick up: " .. tostring(a.title or "?")) or tostring(a.title or "?"), header = true } }
     items[#items + 1] = { text = "Set map waypoint", disabled = not (a.loc and a.loc.x),
-        onClick = function() if zz and zz.Waypoint and a.loc then zz:Waypoint(a.loc) end end }
+        onClick = function() if zz and zz.Waypoint and a.loc then zz:Waypoint(a.loc, false) end end }
     if a.skipKey then
         items[#items + 1] = { text = "Do not remind me about this again", onClick = function() M.db.skip[a.skipKey] = true; M:MarkDirty(); M:Refresh(true) end }
     end
