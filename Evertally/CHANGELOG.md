@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Tooltips: holding Shift on an item in Evertally's own tooltips (quest rewards in Talk, the Ledger, fishing gear) shows the comparison with what you are wearing again.
 - Taint: the hooks on the game's item tooltips (price lines, Shift stack value) start switched off, once, to confirm they cause the player/NPC tooltip error. Turn them back on with /et safe tooltip, then /reload.
 - Taint: the hooks Evertally puts on the game's own tooltip (item price lines, Shift stack value) are now all behind the "tooltip" safe switch (/et safe tooltip), so they can be turned off together to check whether they cause the "UnitPlayerControlled ... secret values" tooltip error.
 - Taint: every Evertally tooltip now uses its own tooltip frame instead of the game's shared one. Touching the shared tooltip left it tainted, which made the game's player/NPC tooltips fail with "UnitPlayerControlled ... secret values" errors. Item price lines on the game's own item tooltips are unchanged.

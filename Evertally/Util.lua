@@ -9,6 +9,26 @@ function ns.OwnTooltip()
     local tip = CreateFrame("GameTooltip", "EvertallyTooltip", UIParent, "GameTooltipTemplate")
     tip:SetFrameStrata("TOOLTIP")
     ns.ownTip = tip
+    -- Shift (the game's "compare items" key) shows what you are wearing next to an item, as it does on the game's own tooltip
+    if _G.ShoppingTooltip1 then tip.shoppingTooltips = { _G.ShoppingTooltip1, _G.ShoppingTooltip2 } end
+    local function compare()
+        if not (tip:IsShown() and tip.GetItem and tip:GetItem()) then return end
+        local want = (IsModifiedClick and IsModifiedClick("COMPAREITEMS")) or (IsShiftKeyDown and IsShiftKeyDown())
+        if want then
+            pcall(function()
+                if _G.GameTooltip_ShowCompareItem then GameTooltip_ShowCompareItem(tip) end
+            end)
+        else
+            for _, st in ipairs(tip.shoppingTooltips or {}) do if st and st.Hide then st:Hide() end end
+        end
+    end
+    tip:HookScript("OnShow", compare)
+    tip:HookScript("OnHide", function()
+        for _, st in ipairs(tip.shoppingTooltips or {}) do if st and st.Hide then st:Hide() end end
+    end)
+    local mod = CreateFrame("Frame")
+    mod:RegisterEvent("MODIFIER_STATE_CHANGED")
+    mod:SetScript("OnEvent", compare)
     return tip
 end
 
