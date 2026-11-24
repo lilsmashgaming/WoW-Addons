@@ -726,6 +726,9 @@ function Hub:Init()
     if ns.PvP and ns.PvP.Page then journal(ns.PvP.Page()) end
     if ns.Tally and ns.Tally.Page then journal(ns.Tally.Page()) end
     if ns.Stats and ns.Stats.Page then journal(ns.Stats.Page()) end
+    if ns.Pad and ns.Pad.Page then
+        local sp = ns.Pad.Page(); sp.gap, sp.section = true, "STREAMING"; self:AddPage(sp)
+    end
     self:AddPage({ id = "settings", title = "Settings", icon = "rail:settings", sub = "", noHeader = true, gap = true, section = "ADDON",
         railTip = "Every option, with a description and a search box.", build = function() end, onShow = settingsShow, onHide = settingsHide })
 end

@@ -44,6 +44,7 @@ Minimap.lua
 Pulse.lua
 FishingUI.lua
 ProfUI.lua
+PadUI.lua
 Hub.lua
 PvP.lua
 Debug.lua
