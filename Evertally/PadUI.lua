@@ -20,6 +20,11 @@ function P.D()
     if not d.compassScale then d.compassScale = 0.8 end
     if not d.compassRows then d.compassRows = (ns.NextUp and ns.NextUp.db and ns.NextUp.db.rows) or 10 end
     if d.hidePulse == nil then d.hidePulse = true end
+    if not d.mig2 then   -- the first version saved a bigger Compass (1.4, 6 rows); the new default is smaller, with your own row count
+        d.mig2 = true
+        d.compassScale = 0.8
+        d.compassRows = (d.prev and d.prev.cRows) or (ns.NextUp and ns.NextUp.db and ns.NextUp.db.rows) or 10
+    end
     if not d.uiScale then d.uiScale = tonumber(GetCVar("uiScale")) or 1 end
     return d
 end
@@ -176,10 +181,10 @@ function P.Page()
             local cb3 = W.Checkbox(body, "Shrink the Quest Compass to take less room", function() return P.D().setCompass end, function(v) P.D().setCompass = v end)
             cb3:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y); cb3:SetWidth(380)
             y = y - 28
-            local s3 = W.Slider(body, "Compass size", 0.5, 1.8, 0.05, function() return P.D().compassScale end, function(v) P.D().compassScale = v end)
+            local s3 = W.Slider(body, "Compass size", 0.5, 1.8, 0.05, function() return P.D().compassScale end, function(v) local d = P.D(); d.compassScale = v; if d.on and d.setCompass then setCompass(d.compassScale, d.compassRows) end end)
             s3:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
             y = y - 28
-            local s4 = W.Slider(body, "Compass rows", 3, 20, 1, function() return P.D().compassRows end, function(v) P.D().compassRows = v end)
+            local s4 = W.Slider(body, "Compass rows", 3, 20, 1, function() return P.D().compassRows end, function(v) local d = P.D(); d.compassRows = v; if d.on and d.setCompass then setCompass(d.compassScale, d.compassRows) end end)
             s4:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
             y = y - 28
             local cb4 = W.Checkbox(body, "Hide the XP / Gold bar at the top", function() return P.D().hidePulse end, function(v) P.D().hidePulse = v end)
@@ -188,7 +193,7 @@ function P.Page()
 
             local apply = W.Button(body, "Apply sizes now", 140, function() P:ApplySizes() end)
             apply:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            apply:SetTip("Apply sizes now", "Applies the UI scale and Compass sliders while iPad mode is on. The bar size follows its slider right away.")
+            apply:SetTip("Apply sizes now", "Applies the UI scale slider while iPad mode is on. The bar size and the Compass sliders apply as you move them.")
             local reset = W.Button(body, "Reset sliders", 110, function() P:ResetSliders(); if body.pad then body.pad.refresh() end end)
             reset:SetPoint("LEFT", apply, "RIGHT", 10, 0)
             reset:SetTip("Reset sliders", "Puts the sliders back to their starting values. It does not turn iPad mode on or off.")
