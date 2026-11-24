@@ -16,6 +16,9 @@ function P.D()
     if d.controller == nil then d.controller = true end
     if d.setUI == nil then d.setUI = true end
     if not d.barScale then d.barScale = 1.25 end
+    if d.setCompass == nil then d.setCompass = true end
+    if not d.compassScale then d.compassScale = 1.4 end
+    if not d.compassRows then d.compassRows = 6 end
     if not d.uiScale then d.uiScale = tonumber(GetCVar("uiScale")) or 1 end
     return d
 end
@@ -50,18 +53,39 @@ local function barScale(on)
     end
 end
 
+-- Quest Compass: bigger and with fewer rows while iPad mode is on (its own size and rows settings are put back afterwards)
+local function setCompass(scale, rows)
+    local N = ns.NextUp
+    if not (N and N.db) then return end
+    N.db.rows = rows
+    if scale and N.db.scale ~= scale then
+        local f = N.frame
+        local old = N.db.scale or 1
+        N.db.scale = scale
+        if f then
+            local r, t = f:GetRight(), f:GetTop()
+            f:SetScale(scale)
+            if r and t then f:ClearAllPoints(); f:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", r * old / scale, t * old / scale) end
+        end
+    end
+    if N.Refresh then pcall(N.Refresh, N, true) end
+end
+
 function P:Apply(on)
     if ns.Off("padscale") then ns:Print("iPad mode is switched off by /et safe padscale. Turn that switch back on and /reload.") return false end
     if inCombat() then ns:Print("The game does not allow these changes during combat. Try again when it ends.") return false end
     local d = P.D()
     local cv = P.ControllerCVar()
     if on then
-        d.prev = { use = GetCVar("useUiScale"), ui = GetCVar("uiScale"), pad = cv and GetCVar(cv) or nil, padName = cv }
+        local N = ns.NextUp
+        d.prev = { use = GetCVar("useUiScale"), ui = GetCVar("uiScale"), pad = cv and GetCVar(cv) or nil, padName = cv,
+            cScale = N and N.db and N.db.scale, cRows = N and N.db and N.db.rows }
         if d.controller then
             if cv then pcall(SetCVar, cv, "1") else ns:Print("This client has no controller switch I can reach. Type /et pad probe and send me what it prints.") end
         end
         if d.setUI then pcall(SetCVar, "useUiScale", "1"); pcall(SetCVar, "uiScale", tostring(d.uiScale)) end
         barScale(true)
+        if d.setCompass then setCompass(d.compassScale, d.compassRows) end
         d.on = true
         ns:Print("iPad mode ON. Turn it off the same way (minimap button > iPad mode, or /et pad).")
     else
@@ -72,6 +96,7 @@ function P:Apply(on)
             if p.ui then pcall(SetCVar, "uiScale", p.ui) end
         elseif d.controller and cv then pcall(SetCVar, cv, "0") end
         barScale(false)
+        if p and p.cRows then setCompass(p.cScale, p.cRows) end
         d.on = false
         ns:Print("iPad mode OFF. Your earlier settings are back.")
     end
@@ -88,6 +113,7 @@ function P:ApplySizes()
     if ns.Off("padscale") or inCombat() then ns:Print("Not now (combat, or the padscale safe switch is off).") return end
     if d.setUI then pcall(SetCVar, "useUiScale", "1"); pcall(SetCVar, "uiScale", tostring(d.uiScale)) end
     barScale(true)
+    if d.setCompass then setCompass(d.compassScale, d.compassRows) end
 end
 
 ---------------------------------------------------------------------
@@ -132,10 +158,19 @@ function P.Page()
             end)
             s2:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
             y = y - 34
+            local cb3 = W.Checkbox(body, "Make the Quest Compass bigger, with fewer rows", function() return P.D().setCompass end, function(v) P.D().setCompass = v end)
+            cb3:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y); cb3:SetWidth(380)
+            y = y - 28
+            local s3 = W.Slider(body, "Compass size", 0.7, 1.8, 0.05, function() return P.D().compassScale end, function(v) P.D().compassScale = v end)
+            s3:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
+            y = y - 28
+            local s4 = W.Slider(body, "Compass rows", 3, 10, 1, function() return P.D().compassRows end, function(v) P.D().compassRows = v end)
+            s4:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
+            y = y - 34
 
             local apply = W.Button(body, "Apply sizes now", 140, function() P:ApplySizes() end)
             apply:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            apply:SetTip("Apply sizes now", "Applies the UI scale slider while iPad mode is on. The bar size follows its slider right away.")
+            apply:SetTip("Apply sizes now", "Applies the UI scale and Compass sliders while iPad mode is on. The bar size follows its slider right away.")
             local probe = W.Button(body, "Check controller settings", 170, function() P.Probe() end)
             probe:SetPoint("LEFT", apply, "RIGHT", 10, 0)
             probe:SetTip("Check controller settings", "Prints which controller settings this game client has, in chat.")
@@ -145,13 +180,14 @@ function P.Page()
             note:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
             note:SetWidth(620)
             note:SetTextColor(0.7, 0.7, 0.74)
-            body.pad = { s1 = s1, s2 = s2, cb1 = cb1, cb2 = cb2, paint = paint }
+            body.pad = { s1 = s1, s2 = s2, s3 = s3, s4 = s4, cb1 = cb1, cb2 = cb2, cb3 = cb3, paint = paint }
             paint()
         end,
         refresh = function(body)
             if body.pad then
                 body.pad.s1.Refresh(body.pad.s1); body.pad.s2.Refresh(body.pad.s2)
-                body.pad.cb1:Refresh(); body.pad.cb2:Refresh()
+                body.pad.s3.Refresh(body.pad.s3); body.pad.s4.Refresh(body.pad.s4)
+                body.pad.cb1:Refresh(); body.pad.cb2:Refresh(); body.pad.cb3:Refresh()
             end
             paint()
         end,
