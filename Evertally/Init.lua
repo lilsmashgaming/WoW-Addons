@@ -131,6 +131,29 @@ SlashCmdList["EVERTALLY"] = function(msg)
         if arg:match("^gear") or arg:match("^swap") or arg:match("^equip") then F:Swap()
         elseif arg:match("^save") then local _, msg = F:SaveSet(); F.Say(msg)
         elseif ns.Hub then ns.Hub:Open("fishing") end
+    elseif cmd == "pad" or cmd == "gamepad" then
+        -- /et pad flips the game's gamepad mode on or off; /et pad probe lists the gamepad settings this client has.
+        -- Put "/et pad" in a macro to flip it from a button or key.
+        local names = { "GamePadEnable", "GamePadEnabled", "GamePadCursorEnable", "GamePadEmulateShift", "GamePadEmulateCtrl",
+            "GamePadEmulateAlt", "GamePadCursorLeftClick", "GamePadCursorRightClick", "GamePadUIScale", "GamePadTouchpadCursor" }
+        if arg == "probe" then
+            for _, n in ipairs(names) do
+                local ok, v = pcall(GetCVar, n)
+                ns:Print(n .. ": " .. ((ok and v ~= nil) and tostring(v) or "not on this client"))
+            end
+            return
+        end
+        if InCombatLockdown and InCombatLockdown() then ns:Print("The game does not allow changing controller mode during combat.") return end
+        local key
+        for _, n in ipairs({ "GamePadEnable", "GamePadEnabled" }) do
+            local ok, v = pcall(GetCVar, n)
+            if ok and v ~= nil then key = n break end
+        end
+        if not key then ns:Print("This client has no gamepad switch I can reach. Type /et pad probe and send me what it prints.") return end
+        local now = GetCVar(key) == "1"
+        local ok = pcall(SetCVar, key, now and "0" or "1")
+        if ok then ns:Print("Gamepad mode " .. (now and "OFF" or "ON") .. ". If nothing changed, the game may need /reload or a restart for it.")
+        else ns:Print("The game refused to change " .. key .. ".") end
     elseif cmd == "safe" then
         g.off = g.off or {}
         local what = arg ~= "" and arg or nil
