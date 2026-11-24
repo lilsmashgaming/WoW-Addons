@@ -13,7 +13,7 @@ local PREFIX = "|cffe6a64dEvertally|r: "
 
 -- Safe mode switches (/et safe): features that reach into the game's own systems can be turned off one by one to find which of them makes
 -- the action bars log "taint from Evertally". They take effect after /reload. ns.Off("name") is true when that feature is switched off.
-ns.SAFE = { "settings", "tooltip", "itembtn", "map", "bindings", "party", "tracker" }
+ns.SAFE = { "settings", "tooltip", "itembtn", "map", "bindings", "party", "tracker", "padscale" }
 function ns.Off(name)
     local g = ns.db and ns.db.general
     return g and g.off and g.off[name] and true or false

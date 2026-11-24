@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- New: /et padscale 1.3 changes the size of the gamepad action bar (0.5 to 2.5); /et padscale reset puts it back; /et padscale alone shows it. Only the bar's scale is touched, only out of combat, saved and reapplied at login. Safe switch: /et safe padscale.
 - New: /et pad flips the game's gamepad mode on or off (put it in a macro for a button); /et pad probe lists the gamepad settings your client has.
 - Audit: the Zone Guide no longer opens the world map on its own by default (it can leave the game's map tainted; turn it back on in the Zone Guide settings). New safe switch /et safe tracker covers hiding Blizzard's quest tracker. Evertally no longer writes marker fields onto Blizzard frames (it keeps its own record instead).
 - Taint: Quest Compass waypoints no longer open the world map. Opening the map from addon code can leave the game's map and pin-sharing tainted ("Evertally has been blocked from an action only available to the Blizzard UI" when you pin and share a map point). The Zone Guide's own "open the map" now also honours /et safe map.

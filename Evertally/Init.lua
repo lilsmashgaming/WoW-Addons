@@ -17,6 +17,34 @@ starter:SetScript("OnEvent", function(_, event, arg1)
     end
 end)
 
+-- Gamepad action bar scale (/et padscale). The bar is Blizzard's GamepadMainActionBarFrame. Only its scale is touched, and only out of
+-- combat (the bar is a protected frame); a change asked for in combat waits until combat ends. Behind the "padscale" safe switch.
+local PADBAR = "GamepadMainActionBarFrame"
+function ns:ApplyPadScale()
+    local g = ns.db and ns.db.general
+    local want = g and g.padScale
+    if not want or ns.Off("padscale") then return end
+    local f = _G[PADBAR]
+    if not f then return end
+    if InCombatLockdown and InCombatLockdown() then ns.padScalePending = true return end
+    ns.padScalePending = nil
+    if not g.padScaleOrig then g.padScaleOrig = f:GetScale() or 1 end
+    pcall(f.SetScale, f, want)
+end
+
+local padWatch = CreateFrame("Frame")
+padWatch:RegisterEvent("ADDON_LOADED")
+padWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
+padWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+padWatch:RegisterEvent("UI_SCALE_CHANGED")
+padWatch:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" and arg1 ~= "Blizzard_GamepadActionBars" then return end
+    if not (ns.db and ns.db.general and ns.db.general.padScale) then return end
+    if event == "PLAYER_REGEN_ENABLED" and not ns.padScalePending then return end
+    ns:ApplyPadScale()
+    if C_Timer and C_Timer.After and event ~= "PLAYER_REGEN_ENABLED" then C_Timer.After(2, function() ns:ApplyPadScale() end) end
+end)
+
 function ns:Start()
     if not ns.db then ns:InitDB() end
     ns.inCombat = InCombatLockdown and InCombatLockdown() or false
@@ -154,6 +182,31 @@ SlashCmdList["EVERTALLY"] = function(msg)
         local ok = pcall(SetCVar, key, now and "0" or "1")
         if ok then ns:Print("Gamepad mode " .. (now and "OFF" or "ON") .. ". If nothing changed, the game may need /reload or a restart for it.")
         else ns:Print("The game refused to change " .. key .. ".") end
+    elseif cmd == "padscale" then
+        -- /et padscale 1.3 sets the size of the gamepad action bar; /et padscale reset puts it back; /et padscale shows the current one.
+        local gg = ns.db.general
+        local f = _G[PADBAR]
+        if not f then ns:Print("The gamepad action bar is not loaded right now. Turn gamepad mode on (/et pad), then try again.") return end
+        if arg == "" then
+            ns:Print(("Gamepad bar scale is %.2f (saved: %s). Use /et padscale 1.3, or /et padscale reset."):format(f:GetScale() or 1, gg.padScale and ("%.2f"):format(gg.padScale) or "not set"))
+            return
+        end
+        if arg == "reset" or arg == "default" then
+            local orig = gg.padScaleOrig or 1
+            gg.padScale = nil
+            if InCombatLockdown and InCombatLockdown() then ns:Print("Reset will not take effect until you leave combat; /reload after combat.") return end
+            pcall(f.SetScale, f, orig)
+            ns:Print(("Gamepad bar scale back to %.2f."):format(orig))
+            return
+        end
+        local n = tonumber(arg)
+        if not n then ns:Print("Type a number, like /et padscale 1.3 (0.5 to 2.5), or /et padscale reset.") return end
+        n = math.max(0.5, math.min(2.5, n))
+        gg.padScale = n
+        if ns.Off("padscale") then ns:Print("Saved, but the padscale safe switch is OFF. Use /et safe padscale, then /reload.") return end
+        if InCombatLockdown and InCombatLockdown() then ns.padScalePending = true ns:Print(("Scale %.2f saved. It applies when combat ends."):format(n)) return end
+        ns:ApplyPadScale()
+        ns:Print(("Gamepad bar scale set to %.2f."):format(n))
     elseif cmd == "safe" then
         g.off = g.off or {}
         local what = arg ~= "" and arg or nil
