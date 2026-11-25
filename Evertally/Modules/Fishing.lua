@@ -15,7 +15,7 @@ local M = ns:NewModule("fishing", "Fishing", {
     alias = { "fish", "fishing", "angling" },
     noSession = true,
     defaults = { macroSwap = true, macroCast = true, tracker = true, trackerCombat = true, closeOnUnequip = true, backOnClose = true, backAfterCombat = false,
-        equipAtSpot = false, promptRange = 15, prompt = true, promptBack = true, cheer = true, spaceKey = true, hookWith = "target", softHook = true, pole = nil },
+        equipAtSpot = false, promptRange = 15, prompt = true, promptBack = true, cheer = true, spaceKey = true, fishKey = "SPACE", hookWith = "target", softHook = true, pole = nil },
     options = {
         { type = "check", key = "macroSwap", label = "Fishing macro: put on my fishing gear" },
         { type = "check", key = "macroCast", label = "Fishing macro: cast Fishing when the pole is on" },
@@ -28,9 +28,10 @@ local M = ns:NewModule("fishing", "Fishing", {
         { type = "check", key = "prompt", label = "Ask to equip my fishing gear at a hole I have fished before" },
         { type = "slider", key = "promptRange", label = "Fishing hole prompt distance (yards)", min = 5, max = 60, step = 5 },
         { type = "check", key = "promptBack", label = "Ask to put my normal gear back after combat" },
-        { type = "check", key = "spaceKey", label = "Space works the fishing button while the tracker is open" },
-        { type = "check", key = "softHook", label = "Space hooks with soft-target interact (controller style)" },
-        { type = "cycle", key = "hookWith", label = "Space hooks the fish by", choices = { { "target", "Interact with target" }, { "mouse", "Interact with mouseover" } } },
+        { type = "check", key = "spaceKey", label = "The fishing key works the fishing button while the tracker is open" },
+        { type = "cycle", key = "fishKey", label = "Fishing key", choices = { { "SPACE", "Space (Shift+Space jumps)" }, { "BUTTON3", "Middle mouse button" }, { "BUTTON4", "Mouse side button 1" }, { "BUTTON5", "Mouse side button 2" }, { "F", "F" }, { "G", "G" }, { "X", "X" } } },
+        { type = "check", key = "softHook", label = "The fishing key hooks with soft-target interact (controller style)" },
+        { type = "cycle", key = "hookWith", label = "The fishing key hooks the fish by", choices = { { "target", "Interact with target" }, { "mouse", "Interact with mouseover" } } },
         { type = "check", key = "cheer", label = "Say something in chat for a valuable catch or a milestone" },
     },
 })
@@ -623,6 +624,7 @@ function M:UpdateKeys()
     local want
     if self.enabled and not self:IsDead() and self.db.spaceKey and self.TrackerShown and self:TrackerShown() and self:Wearing() then
         want = self:IsFishing() and ("hook:" .. (self.db.hookWith or "target")) or "cast"
+        want = want .. "@" .. (self.db.fishKey or "SPACE")
     end
     if want == self.keyState then return end
     if InCombatLockdown and InCombatLockdown() then return end
@@ -637,11 +639,14 @@ function M:UpdateKeys()
     end
     if _G.ClearOverrideBindings then pcall(ClearOverrideBindings, btn) end
     if not want then return end
-    if want == "cast" then
-        if _G.SetOverrideBindingClick then pcall(SetOverrideBindingClick, btn, true, "SPACE", "EvertallyFishBtn") end
+    local key = self.db.fishKey or "SPACE"
+    if want:sub(1, 4) == "cast" then
+        if _G.SetOverrideBindingClick then pcall(SetOverrideBindingClick, btn, true, key, "EvertallyFishBtn") end
     elseif _G.SetOverrideBinding then
-        pcall(SetOverrideBinding, btn, true, "SPACE", self.db.hookWith == "mouse" and "INTERACTMOUSEOVER" or "INTERACTTARGET")
+        pcall(SetOverrideBinding, btn, true, key, self.db.hookWith == "mouse" and "INTERACTMOUSEOVER" or "INTERACTTARGET")
     end
+    -- the key is borrowed, so keep a way to jump: Shift+Space while Space is the fishing key
+    if key == "SPACE" and _G.SetOverrideBinding then pcall(SetOverrideBinding, btn, true, "SHIFT-SPACE", "JUMP") end
 end
 
 local tickF, tickT = CreateFrame("Frame"), 0
