@@ -184,6 +184,40 @@ function P.PrintLayouts()
     for i, n in ipairs(list) do ns:Print(("%d: %s%s"):format(i, n, i == active and "   (active)" or "")) end
 end
 
+-- Step two: everything except the gamepad option itself. Switching "Enable Gamepad UI (Beta)" makes the game reload the interface, so
+-- this part runs after that reload (or straight away when the option did not need to change).
+function P:Stage2(on)
+    local d = P.D()
+    if inCombat() then d.stage = on and "on" or "off"; ns.padStagePending = true return end
+    d.stage, ns.padStagePending = nil, nil
+    local p = d.prev
+    if on then
+        if d.setUI then pcall(SetCVar, "useUiScale", "1"); pcall(SetCVar, "uiScale", tostring(d.uiScale)) end
+        barScale(true)
+        if d.setCompass then setCompass(d.compassScale, d.compassRows) end
+        if d.hidePulse and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay("minimap") end
+        local li = layoutIndex(d.layout)
+        if li and li ~= select(2, P.Layouts()) then
+            if not setLayout(li) then ns:Print("The game would not switch the Edit Mode layout. Pick it in Edit Mode instead.") end
+        end
+        ns:Print("iPad mode ON. Turn it off the same way (minimap button > iPad mode, or /et pad).")
+    else
+        if p then
+            if p.use then pcall(SetCVar, "useUiScale", p.use) end
+            if p.ui then pcall(SetCVar, "uiScale", p.ui) end
+        end
+        barScale(false)
+        if p and p.cRows then setCompass(p.cScale, p.cRows) end
+        if p and p.display and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay(p.display) end
+        local off = layoutIndex(d.layoutOff)
+        if off then
+            if off ~= select(2, P.Layouts()) then setLayout(off) end
+        elseif p and p.layout and d.layout and d.layout ~= "" then setLayout(p.layout) end
+        ns:Print("iPad mode OFF. Your earlier settings are back.")
+    end
+    if ns.Hub and ns.Hub.frame and ns.Hub.current == "pad" then ns.Hub:RefreshPage() end
+end
+
 function P:Apply(on)
     if ns.Off("padscale") then ns:Print("iPad mode is switched off by /et safe padscale. Turn that switch back on and /reload.") return false end
     if inCombat() then ns:Print("The game does not allow these changes during combat. Try again when it ends.") return false end
@@ -192,48 +226,40 @@ function P:Apply(on)
     if on then
         local N = ns.NextUp
         d.prev = { use = GetCVar("useUiScale"), ui = GetCVar("uiScale"), pad = cv and GetCVar(cv) or nil, padName = cv,
-            layout = select(2, P.Layouts()), cScale = N and N.db and N.db.scale, cRows = N and N.db and N.db.rows, display = ns.db.general.display }
-        d.prev.padUI = padUIGet()
-        if d.controller then
-            if padUIGet() ~= nil then padUISet(true)
-            elseif cv then pcall(SetCVar, cv, "1")
-            else ns:Print("This client has no controller switch I can reach. Type /et pad probe and take a screenshot of what it prints.") end
-        end
-        if d.setUI then pcall(SetCVar, "useUiScale", "1"); pcall(SetCVar, "uiScale", tostring(d.uiScale)) end
-        barScale(true)
-        if d.setCompass then setCompass(d.compassScale, d.compassRows) end
-        if d.hidePulse and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay("minimap") end
-        local li = layoutIndex(d.layout)
-        if li and li ~= d.prev.layout then
-            if not setLayout(li) then ns:Print("The game would not switch the Edit Mode layout. Pick it in Edit Mode instead.") end
-        end
-        d.on = true
-        ns:Print("iPad mode ON. Turn it off the same way (minimap button > iPad mode, or /et pad).")
-    else
-        local p = d.prev
-        if p then
-            -- controller mode goes OFF when iPad mode goes off, even if the game already had it on before (a connected controller turns it on by itself)
-            if d.controller then
-                if padUIGet() ~= nil then padUISet(false)
-                elseif p.padName or cv then pcall(SetCVar, p.padName or cv, "0") end
-            end
-            if p.use then pcall(SetCVar, "useUiScale", p.use) end
-            if p.ui then pcall(SetCVar, "uiScale", p.ui) end
-        elseif d.controller then
-            if padUIGet() ~= nil then padUISet(false) elseif cv then pcall(SetCVar, cv, "0") end
-        end
-        barScale(false)
-        if p and p.cRows then setCompass(p.cScale, p.cRows) end
-        if p and p.display and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay(p.display) end
-        local off = layoutIndex(d.layoutOff)
-        if off then setLayout(off)
-        elseif p and p.layout and d.layout and d.layout ~= "" then setLayout(p.layout) end
-        d.on = false
-        ns:Print("iPad mode OFF. Your earlier settings are back. If the gamepad bar is still showing, type /reload.")
+            layout = select(2, P.Layouts()), cScale = N and N.db and N.db.scale, cRows = N and N.db and N.db.rows, display = ns.db.general.display,
+            padUI = padUIGet() }
     end
-    if ns.Hub and ns.Hub.frame and ns.Hub.current == "pad" then ns.Hub:RefreshPage() end
+    d.on = on
+    local cur = padUIGet()
+    if d.controller and cur ~= nil and cur ~= on then
+        -- the game reloads the interface when this option changes: do the rest afterwards
+        d.stage = on and "on" or "off"
+        ns:Print("Switching the gamepad UI " .. (on and "on" or "off") .. ". The game will reload the interface, then the rest is applied.")
+        if C_Timer and C_Timer.After then
+            C_Timer.After(3, function() if d.stage then P:Stage2(d.stage == "on") end end)   -- only runs if no reload happened
+        end
+        padUISet(on)
+        return true
+    end
+    if d.controller and cur == nil then
+        if cv then pcall(SetCVar, cv, on and "1" or "0")
+        else ns:Print("This client has no controller switch I can reach. Type /et pad probe and take a screenshot of what it prints.") end
+    end
+    P:Stage2(on)
     return true
 end
+
+-- after the reload the game does when the gamepad option changes, finish the job
+local stageWatch = CreateFrame("Frame")
+stageWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
+stageWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+stageWatch:SetScript("OnEvent", function(_, event)
+    local d = ns.db and ns.db.pad
+    if not (d and d.stage) then return end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(2, function() if d.stage then P:Stage2(d.stage == "on") end end)
+    end
+end)
 
 function P:Toggle() return self:Apply(not P.IsOn()) end
 
