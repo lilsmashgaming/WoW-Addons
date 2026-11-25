@@ -77,6 +77,44 @@ local function setCompass(scale, rows)
     if N.Refresh then pcall(N.Refresh, N, true) end
 end
 
+-- Edit Mode layouts: the list the game shows in Edit Mode (presets first, then yours), and which one is active
+function P.Layouts()
+    local list, active = {}, nil
+    local mgr = _G.EditModeManagerFrame
+    if mgr and mgr.GetLayouts then
+        local ok, l = pcall(mgr.GetLayouts, mgr)
+        if ok and type(l) == "table" then
+            for i, e in ipairs(l) do list[i] = tostring(e.layoutName or ("Layout " .. i)) end
+            active = mgr.layoutInfo and mgr.layoutInfo.activeLayout
+        end
+    end
+    if #list == 0 and C_EditMode and C_EditMode.GetLayouts then
+        local ok, info = pcall(C_EditMode.GetLayouts)
+        if ok and type(info) == "table" and info.layouts then
+            list[1], list[2] = "Modern", "Classic"     -- the two built-in presets come first
+            for i, e in ipairs(info.layouts) do list[#list + 1] = tostring(e.layoutName or ("Layout " .. i)) end
+            active = info.activeLayout
+        end
+    end
+    return list, active
+end
+
+local function setLayout(idx)
+    if not idx or not (C_EditMode and C_EditMode.SetActiveLayout) then return false end
+    return pcall(C_EditMode.SetActiveLayout, idx)
+end
+
+local function layoutIndex(name)
+    if not name or name == "" then return nil end
+    for i, n in ipairs((P.Layouts())) do if n == name then return i end end
+end
+
+function P.PrintLayouts()
+    local list, active = P.Layouts()
+    if #list == 0 then ns:Print("This client did not give me the Edit Mode layout list.") return end
+    for i, n in ipairs(list) do ns:Print(("%d: %s%s"):format(i, n, i == active and "   (active)" or "")) end
+end
+
 function P:Apply(on)
     if ns.Off("padscale") then ns:Print("iPad mode is switched off by /et safe padscale. Turn that switch back on and /reload.") return false end
     if inCombat() then ns:Print("The game does not allow these changes during combat. Try again when it ends.") return false end
@@ -85,7 +123,7 @@ function P:Apply(on)
     if on then
         local N = ns.NextUp
         d.prev = { use = GetCVar("useUiScale"), ui = GetCVar("uiScale"), pad = cv and GetCVar(cv) or nil, padName = cv,
-            cScale = N and N.db and N.db.scale, cRows = N and N.db and N.db.rows, display = ns.db.general.display }
+            layout = select(2, P.Layouts()), cScale = N and N.db and N.db.scale, cRows = N and N.db and N.db.rows, display = ns.db.general.display }
         if d.controller then
             if cv then pcall(SetCVar, cv, "1") else ns:Print("This client has no controller switch I can reach. Type /et pad probe and send me what it prints.") end
         end
@@ -93,6 +131,10 @@ function P:Apply(on)
         barScale(true)
         if d.setCompass then setCompass(d.compassScale, d.compassRows) end
         if d.hidePulse and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay("minimap") end
+        local li = layoutIndex(d.layout)
+        if li and li ~= d.prev.layout then
+            if not setLayout(li) then ns:Print("The game would not switch the Edit Mode layout. Pick it in Edit Mode instead.") end
+        end
         d.on = true
         ns:Print("iPad mode ON. Turn it off the same way (minimap button > iPad mode, or /et pad).")
     else
@@ -106,6 +148,7 @@ function P:Apply(on)
         barScale(false)
         if p and p.cRows then setCompass(p.cScale, p.cRows) end
         if p and p.display and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay(p.display) end
+        if p and p.layout and d.layout and d.layout ~= "" then setLayout(p.layout) end
         d.on = false
         ns:Print("iPad mode OFF. Your earlier settings are back. If the gamepad bar is still showing, type /reload.")
     end
@@ -190,6 +233,14 @@ function P.Page()
             y = y - 28
             local cb4 = W.Checkbox(body, "Hide the XP / Gold bar at the top", function() return P.D().hidePulse end, function(v) P.D().hidePulse = v end)
             cb4:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y); cb4:SetWidth(380)
+            y = y - 28
+            local layoutCycle = W.Cycle(body, "Edit Mode layout", function()
+                local o = { { value = "", text = "(don't change)" } }
+                for _, n in ipairs((P.Layouts())) do o[#o + 1] = { value = n, text = n } end
+                return o
+            end, function() return P.D().layout or "" end, function(v) P.D().layout = (v ~= "" and v) or nil end)
+            layoutCycle:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
+            layoutCycle.value:SetWidth(170)
             y = y - 34
 
             local apply = W.Button(body, "Apply sizes now", 140, function() P:ApplySizes() end)
@@ -207,7 +258,7 @@ function P.Page()
             note:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
             note:SetWidth(620)
             note:SetTextColor(0.7, 0.7, 0.74)
-            body.pad = { s1 = s1, s2 = s2, s3 = s3, s4 = s4, cb1 = cb1, cb2 = cb2, cb3 = cb3, cb4 = cb4, paint = paint }
+            body.pad = { s1 = s1, s2 = s2, s3 = s3, s4 = s4, cb1 = cb1, cb2 = cb2, cb3 = cb3, cb4 = cb4, lay = layoutCycle, paint = paint }
             body.pad.refresh = function()
                 body.pad.s1.Refresh(body.pad.s1); body.pad.s2.Refresh(body.pad.s2); body.pad.s3.Refresh(body.pad.s3); body.pad.s4.Refresh(body.pad.s4)
             end
@@ -217,7 +268,7 @@ function P.Page()
             if body.pad then
                 body.pad.s1.Refresh(body.pad.s1); body.pad.s2.Refresh(body.pad.s2)
                 body.pad.s3.Refresh(body.pad.s3); body.pad.s4.Refresh(body.pad.s4)
-                body.pad.cb1:Refresh(); body.pad.cb2:Refresh(); body.pad.cb3:Refresh(); body.pad.cb4:Refresh()
+                body.pad.cb1:Refresh(); body.pad.cb2:Refresh(); body.pad.cb3:Refresh(); body.pad.cb4:Refresh(); body.pad.lay:Refresh()
             end
             paint()
         end,
