@@ -415,6 +415,16 @@ function M:Frame()
         b.rim = b:CreateTexture(nil, "BACKGROUND")
         b.rim:SetPoint("TOPLEFT", b, "TOPLEFT", -2, 2); b.rim:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 2, -2)
         b.rim:SetColorTexture(0.62, 0.48, 0.22, 1)
+        -- rarity: a soft halo behind the icon in the item's quality colour (grey/white/green/blue/purple/orange)
+        b.qglow = {}
+        for gi, g in ipairs({ { 7, 0.16 }, { 4, 0.30 } }) do
+            local t = b:CreateTexture(nil, "BACKGROUND")
+            t:SetPoint("TOPLEFT", b, "TOPLEFT", -g[1], g[1]); t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", g[1], -g[1])
+            t:SetColorTexture(1, 1, 1, g[2])
+            t:SetDrawLayer("BACKGROUND", -5 + gi - 1)
+            t:Hide()
+            b.qglow[gi] = t
+        end
         b.icon = b:CreateTexture(nil, "ARTWORK")
         b.icon:SetAllPoints(b)
         b.sel = b:CreateTexture(nil, "OVERLAY")
@@ -651,6 +661,26 @@ function M:PageDone()
     self:PaintHint()
 end
 
+local QCOL = { [0] = { 0.62, 0.62, 0.62 }, { 1, 1, 1 }, { 0.12, 1, 0 }, { 0, 0.55, 1 }, { 0.78, 0.28, 1 }, { 1, 0.5, 0 }, { 0.9, 0.8, 0.5 }, { 0, 0.8, 1 } }
+function M.PaintRarity(b, it)
+    local q = it.quality
+    if q == nil and it.kind and GetQuestItemLink then
+        local okL, link = pcall(GetQuestItemLink, it.kind, it.index)
+        if okL and link then
+            local okI, _, _, rq = pcall(function() return C_Item.GetItemInfo(link) end)
+            if okI then q = rq end
+        end
+    end
+    local c = QCOL[tonumber(q) or 1] or QCOL[1]
+    -- plain white and grey items get just the tinted rim; green and better also get the halo
+    b.rim:SetColorTexture(c[1], c[2], c[3], 1)
+    local glow = (tonumber(q) or 1) >= 2
+    for gi, t in ipairs(b.qglow or {}) do
+        t:SetColorTexture(c[1], c[2], c[3], gi == 1 and 0.18 or 0.34)
+        t:SetShown(glow)
+    end
+end
+
 function M:PaintItems()
     local v, f = self.view, self.frame
     for _, b in ipairs(f.itemBtns) do b:Hide() end
@@ -704,6 +734,7 @@ function M:PaintItems()
         b.item = it
         b.coin:SetShown(it.best and true or false)
         b.icon:SetTexture(it.tex)
+        M.PaintRarity(b, it)
         b.count:SetText((it.count and it.count > 1) and it.count or "")
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
