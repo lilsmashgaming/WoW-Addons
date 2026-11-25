@@ -37,6 +37,18 @@ function P.ControllerCVar()
     end
 end
 
+-- The "Enable Gamepad UI (Beta)" checkbox is a Settings-menu entry, not a console variable (found with /et pad find)
+local PADUI = "GAMEPAD_INTERFACE_TOGGLE"
+local function padUIGet()
+    if not (Settings and Settings.GetValue) then return nil end
+    local ok, v = pcall(Settings.GetValue, PADUI)
+    if ok then return v end
+end
+local function padUISet(on)
+    if not (Settings and Settings.SetValue) then return false end
+    return (pcall(Settings.SetValue, PADUI, on and true or false))
+end
+
 function P.Probe()
     -- every game setting with "gamepad" in its name, found from the game's own list of console commands
     local found = {}
@@ -56,6 +68,8 @@ function P.Probe()
         ns:Print("I could not read the game's full list, so I am trying common names.")
     end
     table.sort(found)
+    local pv = padUIGet()
+    ns:Print("Enable Gamepad UI (Beta) setting: " .. (pv == nil and "not readable" or tostring(pv)))
     for _, n in ipairs(found) do
         local ok, v = pcall(GetCVar, n)
         ns:Print(n .. ": " .. ((ok and v ~= nil) and tostring(v) or "(no value)"))
@@ -179,8 +193,11 @@ function P:Apply(on)
         local N = ns.NextUp
         d.prev = { use = GetCVar("useUiScale"), ui = GetCVar("uiScale"), pad = cv and GetCVar(cv) or nil, padName = cv,
             layout = select(2, P.Layouts()), cScale = N and N.db and N.db.scale, cRows = N and N.db and N.db.rows, display = ns.db.general.display }
+        d.prev.padUI = padUIGet()
         if d.controller then
-            if cv then pcall(SetCVar, cv, "1") else ns:Print("This client has no controller switch I can reach. Type /et pad probe and send me what it prints.") end
+            if padUIGet() ~= nil then padUISet(true)
+            elseif cv then pcall(SetCVar, cv, "1")
+            else ns:Print("This client has no controller switch I can reach. Type /et pad probe and take a screenshot of what it prints.") end
         end
         if d.setUI then pcall(SetCVar, "useUiScale", "1"); pcall(SetCVar, "uiScale", tostring(d.uiScale)) end
         barScale(true)
@@ -196,10 +213,15 @@ function P:Apply(on)
         local p = d.prev
         if p then
             -- controller mode goes OFF when iPad mode goes off, even if the game already had it on before (a connected controller turns it on by itself)
-            if d.controller and (p.padName or cv) then pcall(SetCVar, p.padName or cv, "0") end
+            if d.controller then
+                if padUIGet() ~= nil then padUISet(false)
+                elseif p.padName or cv then pcall(SetCVar, p.padName or cv, "0") end
+            end
             if p.use then pcall(SetCVar, "useUiScale", p.use) end
             if p.ui then pcall(SetCVar, "uiScale", p.ui) end
-        elseif d.controller and cv then pcall(SetCVar, cv, "0") end
+        elseif d.controller then
+            if padUIGet() ~= nil then padUISet(false) elseif cv then pcall(SetCVar, cv, "0") end
+        end
         barScale(false)
         if p and p.cRows then setCompass(p.cScale, p.cRows) end
         if p and p.display and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay(p.display) end
