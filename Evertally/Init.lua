@@ -162,6 +162,7 @@ SlashCmdList["EVERTALLY"] = function(msg)
     elseif cmd == "pad" or cmd == "gamepad" or cmd == "ipad" then
         -- /et pad flips iPad mode (controller mode, UI scale, gamepad bar size) on or off. /et pad probe lists the controller settings this client has.
         if arg == "probe" then ns.Pad.Probe() return end
+        if arg == "find" then ns.Pad.Find() return end
         if arg == "layouts" then ns.Pad.PrintLayouts() return end
         ns.Pad:Toggle()
     elseif cmd == "padscale" then

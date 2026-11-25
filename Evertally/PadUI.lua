@@ -40,8 +40,9 @@ end
 function P.Probe()
     -- every game setting with "gamepad" in its name, found from the game's own list of console commands
     local found = {}
-    if C_Console and C_Console.GetAllCommands then
-        local ok, all = pcall(C_Console.GetAllCommands)
+    local getAll = (C_Console and C_Console.GetAllCommands) or _G.ConsoleGetAllCommands
+    if getAll then
+        local ok, all = pcall(getAll)
         if ok and type(all) == "table" then
             for _, c in ipairs(all) do
                 local n = c.command
@@ -60,6 +61,44 @@ function P.Probe()
         ns:Print(n .. ": " .. ((ok and v ~= nil) and tostring(v) or "(no value)"))
     end
     ns:Print(("%d gamepad settings listed."):format(#found))
+end
+
+-- /et pad find: point at the "Enable Gamepad UI" checkbox in Options within 6 seconds and this prints the setting behind it
+function P.Find()
+    ns:Print("Move the mouse over the Enable Gamepad UI (Beta) checkbox now. Reading in 6 seconds...")
+    C_Timer.After(6, function()
+        local f
+        if GetMouseFoci then local t = GetMouseFoci(); f = t and t[1] elseif GetMouseFocus then f = GetMouseFocus() end
+        if not f then ns:Print("Nothing under the mouse.") return end
+        local seen = 0
+        local cur = f
+        for depth = 0, 6 do
+            if not cur then break end
+            local name = (cur.GetName and cur:GetName()) or "(no name)"
+            local var, desc
+            local d = cur.data
+            if type(d) == "table" then
+                local st = d.setting
+                if type(st) == "table" and st.GetVariable then
+                    local ok, v = pcall(st.GetVariable, st); if ok then var = v end
+                end
+                if type(d.name) == "string" then desc = d.name end
+            end
+            if not var and cur.GetSetting then
+                local ok, st = pcall(cur.GetSetting, cur)
+                if ok and type(st) == "table" and st.GetVariable then local ok2, v = pcall(st.GetVariable, st); if ok2 then var = v end end
+            end
+            if var then
+                local ok, val = pcall(GetCVar, tostring(var))
+                ns:Print(("Found: setting '%s'%s, game value: %s"):format(tostring(var), desc and (" (" .. desc .. ")") or "", (ok and val ~= nil) and tostring(val) or "not a game setting"))
+                seen = seen + 1
+                break
+            end
+            ns:Print(("  level %d: %s"):format(depth, name))
+            cur = cur.GetParent and cur:GetParent() or nil
+        end
+        if seen == 0 then ns:Print("I could not read a setting name from that frame. Send me a screenshot of these lines.") end
+    end)
 end
 
 function P.IsOn() return ns.db and ns.db.pad and ns.db.pad.on and true or false end
