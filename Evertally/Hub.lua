@@ -10,10 +10,10 @@ local F = ns.Format
 local Art, W = ns.Art, ns.Widgets
 local ACCENT = (Art and Art.GOLD) or { 0.91, 0.70, 0.31 }
 
-local HW, HH = 1020, 690          -- hub size at scale 1
+local HW, HH = 1020, 740          -- hub size at scale 1
 local RAIL_W = 176
 local AREA_X, AREA_Y = 196, -68   -- page area origin inside the hub
-local AREA_W, AREA_H = 800, 600
+local AREA_W, AREA_H = 800, 650
 
 Hub.pages, Hub.order = {}, {}
 Hub.current = nil
@@ -162,6 +162,17 @@ local function setTitle(f, text)
     t:SetPoint("TOP", f, "TOP", 0, -8); t:SetText(text)
 end
 
+-- window size: 1 normally; Wayfarer mode makes it bigger for touch. Never larger than the screen allows.
+function Hub:FitScale()
+    local sh = UIParent and UIParent.GetHeight and UIParent:GetHeight() or 768
+    local want = (ns.db and ns.db.general and ns.db.general.hubScale) or 1
+    return math.max(0.5, math.min(want, (sh - 40) / HH))
+end
+
+function Hub:ApplyScale()
+    if self.frame then self.frame:SetScale(self:FitScale()) end
+end
+
 function Hub:Create()
     if self.frame then return end
     self:Init()
@@ -183,7 +194,7 @@ function Hub:Create()
     ns.EscClose("EvertallyHub")
     -- fit small screens
     local sh = UIParent and UIParent.GetHeight and UIParent:GetHeight() or 768
-    f:SetScale(math.min(1, (sh - 40) / HH))
+    f:SetScale(self:FitScale())
 
     -- rail
     local rail = CreateFrame("Frame", nil, f)
@@ -215,7 +226,7 @@ function Hub:Create()
             hdr:SetPoint("TOPLEFT", rail, "TOPLEFT", 12, y - 5)
             hdr:SetText(spec.section or "")
             hdr:SetTextColor(0.65, 0.55, 0.35)
-            y = y - 22
+            y = y - 20
         end
         local b = CreateFrame("Button", nil, rail)
         b:SetSize(RAIL_W - 16, 28)
