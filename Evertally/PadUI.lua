@@ -184,6 +184,21 @@ function P.PrintLayouts()
     for i, n in ipairs(list) do ns:Print(("%d: %s%s"):format(i, n, i == active and "   (active)" or "")) end
 end
 
+-- switch to a named layout; right after a reload Edit Mode may not be ready, so try a few times
+local function goLayout(name, tries)
+    local idx = layoutIndex(name)
+    local ok = false
+    if idx then
+        if idx == select(2, P.Layouts()) then return end
+        ok = setLayout(idx)
+    end
+    if (not idx or not ok) and (tries or 0) < 4 and C_Timer and C_Timer.After then
+        C_Timer.After(2, function() if not inCombat() then goLayout(name, (tries or 0) + 1) end end)
+    elseif not ok and name and name ~= "" then
+        ns:Print("The game would not switch to the Edit Mode layout \"" .. tostring(name) .. "\". While the gamepad UI is on, only the gamepad layouts can be chosen. Pick it in Edit Mode instead.")
+    end
+end
+
 -- Step two: everything except the gamepad option itself. Switching "Enable Gamepad UI (Beta)" makes the game reload the interface, so
 -- this part runs after that reload (or straight away when the option did not need to change).
 function P:Stage2(on)
@@ -196,10 +211,7 @@ function P:Stage2(on)
         barScale(true)
         if d.setCompass then setCompass(d.compassScale, d.compassRows) end
         if d.hidePulse and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay("minimap") end
-        local li = layoutIndex(d.layout)
-        if li and li ~= select(2, P.Layouts()) then
-            if not setLayout(li) then ns:Print("The game would not switch the Edit Mode layout. Pick it in Edit Mode instead.") end
-        end
+        if d.layout and d.layout ~= "" then goLayout(d.layout) end
         ns:Print("iPad mode ON. Turn it off the same way (minimap button > iPad mode, or /et pad).")
     else
         if p then
@@ -209,10 +221,11 @@ function P:Stage2(on)
         barScale(false)
         if p and p.cRows then setCompass(p.cScale, p.cRows) end
         if p and p.display and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay(p.display) end
-        local off = layoutIndex(d.layoutOff)
-        if off then
-            if off ~= select(2, P.Layouts()) then setLayout(off) end
-        elseif p and p.layout and d.layout and d.layout ~= "" then setLayout(p.layout) end
+        if d.layoutOff and d.layoutOff ~= "" then goLayout(d.layoutOff)
+        elseif p and p.layout and d.layout and d.layout ~= "" then
+            local names = P.Layouts()
+            if names[p.layout] then goLayout(names[p.layout]) end
+        end
         ns:Print("iPad mode OFF. Your earlier settings are back.")
     end
     if ns.Hub and ns.Hub.frame and ns.Hub.current == "pad" then ns.Hub:RefreshPage() end
