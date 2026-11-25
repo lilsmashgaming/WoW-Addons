@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Quest Compass: a hand-in more than a few minutes away is no longer sent first when other quests you are still doing are handed in at the same place; it waits so you make one trip instead of two (hand-ins close by still come first).
 - Fishing: Shift+Space jumps while Space is the fishing key, and the fishing key can be changed (Space, middle mouse, mouse side buttons, F, G or X) in the Fishing settings.
 - New: a key / controller binding for Wayfarer mode (Esc > Options > Keybindings > AddOns > Evertally), so it can be switched with a button on a TV or tablet without the mouse. /et pad in a macro still works too.
 - Touch: the Wayfarer page uses larger rows, buttons, checkboxes and arrows, and a "Evertally windows" slider makes the whole Evertally window bigger (it comes on with Wayfarer mode and goes back when you return to camp). Sliders everywhere in Evertally (Settings too) have a thicker handle and a larger area to grab with a finger.

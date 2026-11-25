@@ -657,6 +657,17 @@ function M:Minutes(loc)
     return 12
 end
 
+-- walking minutes between two quest spots (same formula as Minutes, but from a spot instead of from you)
+local function gapMinutes(a, b)
+    if not (a and b and a.x and b.x and a.area and b.area) then return nil end
+    if a.area ~= b.area then
+        local z = Z()
+        local ok, ra, rb = pcall(function() return z.index.root(a.area), z.index.root(b.area) end)
+        if not (ok and ra and ra == rb) then return 12 end
+    end
+    return sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) * 10 / 7 / 60 * 1.3
+end
+
 ---------------------------------------------------------------------
 -- Building candidate actions (cached; rebuilt when the log, zone or level changes)
 ---------------------------------------------------------------------
@@ -871,6 +882,7 @@ function M:Build()
 
     -- log quests: turn-ins and objectives, in any zone
     local logCount = 0
+    local pend = {}            -- unfinished solo quests and where they are handed in: used to batch hand-ins
     for _, info in ipairs(logEntries()) do
         logCount = logCount + 1
         local rec = ix.byId[info.questID]
@@ -893,10 +905,25 @@ function M:Build()
                     elseif (tonumber(info.suggestedGroup) or 0) > 1 then grp, gkind = true, "group" end
                 end
                 acts[#acts + 1] = { kind = "objective", rec = rec, loc = loc, xp = xp, measured = measured, rem = rem, task = taskText(info.questID), kills = killsLeft(info.questID), title = rec.name, level = rec.lvl, group = grp, groupKind = gkind }
+                if not grp then
+                    local okL, fl = pcall(z.Locate, z, rec, "finish")
+                    if okL and type(fl) == "table" and fl.x then pend[#pend + 1] = fl end
+                end
             end
         end
     end
     self.logCount = logCount
+    -- a hand-in is not worth a long walk now if other quests you are still doing are handed in at the same place: go once, later
+    for _, a in ipairs(acts) do
+        if a.kind == "turnin" and a.loc and a.loc.x then
+            local later = 0
+            for _, fl in ipairs(pend) do
+                local g = gapMinutes(a.loc, fl)
+                if g and g <= 2 then later = later + 1 end
+            end
+            a.later = later
+        end
+    end
 
     -- dungeon planner: enough of one dungeon's quests in the log makes one "run it" action, and the separate per-quest
     -- rows for that dungeon fold into it
@@ -1043,7 +1070,11 @@ function M:Rank()
         local value, work
         if a.kind == "turnin" then
             value, work = a.xp, WORK.turnin
-            if a.minutes <= 1.5 then value = value * 1.5 end      -- already close: hand it in on the way
+            if a.minutes <= 1.5 then value = value * 1.5      -- already close: hand it in on the way
+            elseif a.later and a.later > 0 and a.minutes > 3 then
+                value = value * 0.45                              -- you will be back here for the others anyway: one trip, not two
+                a.batch = a.later
+            end
         elseif a.kind == "dungeon" then
             -- a run clears several quests at once, but needs a group: count most of the XP, charge a full run of time
             value, work = a.xp * 0.6, 15 + 4 * #a.quests
