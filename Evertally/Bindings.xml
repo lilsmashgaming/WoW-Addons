@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="EVERTALLY_WAYFARER" header="EVERTALLY" category="ADDONS">
+    if Evertally_ToggleWayfarer then Evertally_ToggleWayfarer() end
+  </Binding>
+</Bindings>

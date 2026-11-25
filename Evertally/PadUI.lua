@@ -281,6 +281,13 @@ end)
 
 function P:Toggle() return self:Apply(not P.IsOn()) end
 
+-- a key / controller binding (Esc > Options > Keybindings > AddOns > Evertally) and the global it calls
+_G.BINDING_HEADER_EVERTALLY = "Evertally"
+_G.BINDING_NAME_EVERTALLY_WAYFARER = "Wayfarer mode: take to the road / return to camp"
+function _G.Evertally_ToggleWayfarer()
+    if ns.Pad and ns.db then ns.Pad:Toggle() end
+end
+
 -- put the sliders back to sensible starting values (your game's own scale, the bar's normal size, a smaller Compass)
 function P:ResetSliders()
     local d = P.D()
