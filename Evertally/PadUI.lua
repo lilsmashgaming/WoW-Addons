@@ -98,7 +98,8 @@ function P:Apply(on)
     else
         local p = d.prev
         if p then
-            if p.padName and p.pad then pcall(SetCVar, p.padName, p.pad) end
+            -- controller mode goes OFF when iPad mode goes off, even if the game already had it on before (a connected controller turns it on by itself)
+            if d.controller and (p.padName or cv) then pcall(SetCVar, p.padName or cv, "0") end
             if p.use then pcall(SetCVar, "useUiScale", p.use) end
             if p.ui then pcall(SetCVar, "uiScale", p.ui) end
         elseif d.controller and cv then pcall(SetCVar, cv, "0") end
@@ -106,7 +107,7 @@ function P:Apply(on)
         if p and p.cRows then setCompass(p.cScale, p.cRows) end
         if p and p.display and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay(p.display) end
         d.on = false
-        ns:Print("iPad mode OFF. Your earlier settings are back.")
+        ns:Print("iPad mode OFF. Your earlier settings are back. If the gamepad bar is still showing, type /reload.")
     end
     if ns.Hub and ns.Hub.frame and ns.Hub.current == "pad" then ns.Hub:RefreshPage() end
     return true
