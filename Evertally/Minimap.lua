@@ -106,9 +106,9 @@ function M:OpenMenu(anchor)
         { text = "Reset gold session", onClick = function() if ns.Pulse then ns.Pulse:Reset("gold") end end },
         { text = "Reset both  (undo: /et undo or the Undo item below)", onClick = function() if ns.Pulse then ns.Pulse:Reset("both") end end },
         { text = "Undo last reset", onClick = function() ns:Print(ns:Undo() and "Restored the last reset." or "Nothing to undo.") end },
-        { text = (ns.Pad and ns.Pad.IsOn() and "iPad mode: ON  (click to turn off)" or "iPad mode: off  (click to turn on)"),
+        { text = (ns.Pad and ns.Pad.IsOn() and "Wayfarer mode: ON  (click to return to camp)" or "Wayfarer mode: off  (click to take to the road)"),
           onClick = function() if ns.Pad then ns.Pad:Toggle() end end },
-        { text = "iPad / Gamepad settings...", onClick = function() if ns.Hub then ns.Hub:Open("pad") end end },
+        { text = "Wayfarer settings...", onClick = function() if ns.Hub then ns.Hub:Open("pad") end end },
         { text = "Settings...", onClick = function() ns.Config:Toggle() end },
         { text = "Hide this button", onClick = function()
             ns.db.minimap.show = false; M:Update()

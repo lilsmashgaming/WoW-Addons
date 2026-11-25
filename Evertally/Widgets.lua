@@ -205,18 +205,33 @@ end
 
 function W.Checkbox(parent, label, get, set)
     local c = CreateFrame("Button", nil, parent)
-    c:SetSize(240, 20)
-    c.box = c:CreateTexture(nil, "ARTWORK")
-    c.box:SetSize(14, 14)
-    c.box:SetPoint("LEFT", c, "LEFT", 0, 0)
-    c.box:SetColorTexture(0.18, 0.18, 0.22, 1)
+    c:SetSize(240, 22)
+    -- a framed box: gold rim, dark inside, and a gold tick only while it is on
+    c.rim = c:CreateTexture(nil, "BACKGROUND")
+    c.rim:SetSize(18, 18)
+    c.rim:SetPoint("LEFT", c, "LEFT", 0, 0)
+    c.rim:SetColorTexture(0.55, 0.45, 0.25, 1)
+    c.box = c:CreateTexture(nil, "BORDER")
+    c.box:SetPoint("TOPLEFT", c.rim, "TOPLEFT", 1, -1)
+    c.box:SetPoint("BOTTOMRIGHT", c.rim, "BOTTOMRIGHT", -1, 1)
+    c.box:SetColorTexture(0.06, 0.055, 0.05, 1)
     c.mark = c:CreateTexture(nil, "OVERLAY")
-    c.mark:SetSize(8, 8)
-    c.mark:SetPoint("CENTER", c.box, "CENTER", 0, 0)
-    c.mark:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+    c.mark:SetSize(26, 26)
+    c.mark:SetPoint("CENTER", c.rim, "CENTER", 0, 0)
+    c.mark:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
     c.text = W.Label(c, label)
-    c.text:SetPoint("LEFT", c.box, "RIGHT", 6, 0)
-    function c:Refresh() self.mark:SetShown(get() and true or false) end
+    c.text:SetPoint("LEFT", c.rim, "RIGHT", 8, 0)
+    local function paint(self, hover)
+        if hover then self.rim:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+        else self.rim:SetColorTexture(0.55, 0.45, 0.25, 1) end
+    end
+    c:SetScript("OnEnter", function(self) paint(self, true) end)
+    c:SetScript("OnLeave", function(self) paint(self, false) end)
+    function c:Refresh()
+        local on = get() and true or false
+        self.mark:SetShown(on)
+        self.text:SetTextColor(on and 1 or 0.72, on and 1 or 0.72, on and 1 or 0.74)
+    end
     c:SetScript("OnClick", function(self)
         set(not get())
         self:Refresh()

@@ -159,8 +159,8 @@ SlashCmdList["EVERTALLY"] = function(msg)
         if arg:match("^gear") or arg:match("^swap") or arg:match("^equip") then F:Swap()
         elseif arg:match("^save") then local _, msg = F:SaveSet(); F.Say(msg)
         elseif ns.Hub then ns.Hub:Open("fishing") end
-    elseif cmd == "pad" or cmd == "gamepad" or cmd == "ipad" then
-        -- /et pad flips iPad mode (controller mode, UI scale, gamepad bar size) on or off. /et pad probe lists the controller settings this client has.
+    elseif cmd == "pad" or cmd == "gamepad" or cmd == "ipad" or cmd == "road" or cmd == "wayfarer" then
+        -- /et pad (or /et road) flips Wayfarer mode (controller mode, UI scale, gamepad bar size) on or off. /et pad probe lists the controller settings this client has.
         if arg == "probe" then ns.Pad.Probe() return end
         if arg == "find" then ns.Pad.Find() return end
         if arg == "layouts" then ns.Pad.PrintLayouts() return end

@@ -1,4 +1,4 @@
--- iPad / gamepad mode: one switch that makes the game comfortable to play from an iPad with a controller (Sunshine + Moonlight).
+-- Wayfarer mode (/et pad): one switch that makes the game comfortable to play away from the desk, e.g. from an iPad with a controller (Sunshine + Moonlight).
 -- It turns the game's controller mode on, sets the game's UI scale, and scales the gamepad action bar. Turning it off puts back what
 -- it changed. Everything happens out of combat. Behind the "padscale" safe switch (/et safe padscale).
 local ADDON, ns = ...
@@ -128,7 +128,7 @@ local function barScale(on)
     end
 end
 
--- Quest Compass: smaller (so it takes less of the screen) while iPad mode is on (its own size and rows settings are put back afterwards)
+-- Quest Compass: smaller (so it takes less of the screen) while Wayfarer mode is on (its own size and rows settings are put back afterwards)
 local function setCompass(scale, rows)
     local N = ns.NextUp
     if not (N and N.db) then return end
@@ -212,7 +212,7 @@ function P:Stage2(on)
         if d.setCompass then setCompass(d.compassScale, d.compassRows) end
         if d.hidePulse and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay("minimap") end
         if d.layout and d.layout ~= "" then goLayout(d.layout) end
-        ns:Print("iPad mode ON. Turn it off the same way (minimap button > iPad mode, or /et pad).")
+        ns:Print("Wayfarer mode ON. You are on the road. Return to camp the same way (minimap button, or /et pad).")
     else
         if p then
             if p.use then pcall(SetCVar, "useUiScale", p.use) end
@@ -226,13 +226,13 @@ function P:Stage2(on)
             local names = P.Layouts()
             if names[p.layout] then goLayout(names[p.layout]) end
         end
-        ns:Print("iPad mode OFF. Your earlier settings are back.")
+        ns:Print("Wayfarer mode OFF. Back at camp, your earlier settings are back.")
     end
     if ns.Hub and ns.Hub.frame and ns.Hub.current == "pad" then ns.Hub:RefreshPage() end
 end
 
 function P:Apply(on)
-    if ns.Off("padscale") then ns:Print("iPad mode is switched off by /et safe padscale. Turn that switch back on and /reload.") return false end
+    if ns.Off("padscale") then ns:Print("Wayfarer mode is switched off by /et safe padscale. Turn that switch back on and /reload.") return false end
     if inCombat() then ns:Print("The game does not allow these changes during combat. Try again when it ends.") return false end
     local d = P.D()
     local cv = P.ControllerCVar()
@@ -285,7 +285,7 @@ function P:ResetSliders()
     d.compassScale = 0.8
     d.compassRows = (d.on and p and p.cRows) or (ns.NextUp and ns.NextUp.db and ns.NextUp.db.rows) or 10
     if d.on then P:ApplySizes() end
-    ns:Print("iPad sliders reset.")
+    ns:Print("Wayfarer sliders reset.")
 end
 
 -- apply the two sizes again after you move a slider
@@ -302,99 +302,116 @@ end
 -- hub page
 ---------------------------------------------------------------------
 function P.Page()
-    local status, toggle
+    local status, sub, toggle, dot
     local function paint()
         local on = P.IsOn()
         if status then
-            status:SetText(on and "iPad mode is ON" or "iPad mode is OFF")
-            if on then status:SetTextColor(0.45, 0.9, 0.5) else status:SetTextColor(0.75, 0.75, 0.78) end
+            status:SetText(on and "Wayfarer mode is ON" or "Wayfarer mode is OFF")
+            if on then status:SetTextColor(0.45, 0.9, 0.5) else status:SetTextColor(0.85, 0.85, 0.88) end
         end
-        if toggle then toggle:SetLabel(on and "Turn iPad mode OFF" or "Turn iPad mode ON") end
+        if sub then sub:SetText(on and "On the road: controller interface, trimmed trackers, your road layout." or "At camp: your normal interface.") end
+        if dot then if on then dot:SetColorTexture(0.35, 0.85, 0.45, 1) else dot:SetColorTexture(0.45, 0.45, 0.5, 1) end end
+        if toggle then toggle:SetLabel(on and "Return to camp" or "Take to the road"); toggle:SetActive(on) end
+    end
+    local function card(body, x, y, w, h, title)
+        local c = ns.Hub.Card(body, w, h)
+        c:SetPoint("TOPLEFT", body, "TOPLEFT", x, y)
+        if title then
+            local t = W.Header(c, title)
+            t:SetPoint("TOPLEFT", c, "TOPLEFT", 16, -9)
+        end
+        return c
     end
     return {
-        id = "pad", title = "iPad / Gamepad", icon = "dot", sub = "One switch for playing from an iPad with a controller.",
-        help = "iPad mode turns the game's controller mode on, sets the game's UI scale and enlarges the gamepad action bar. Turning it off puts back every setting it changed: controller mode, the UI scale, the gamepad bar size, the Quest Compass size and rows, and the XP / Gold bar. It works out of combat only. The screen size itself is handled by the Sunshine script on your PC, not by Evertally.",
+        id = "pad", title = "Wayfarer", icon = "dot", sub = "Play from a tablet or a couch: controller interface and trimmed screen, in one switch.",
+        help = "Wayfarer mode is for playing away from your desk, for example streamed to an iPad with a controller. Taking to the road turns the game's gamepad interface on, sets the game's UI scale, resizes the gamepad bar, shrinks the Quest Compass, hides the XP / Gold bar and loads the Edit Mode layout you pick. Returning to camp puts it all back. It works out of combat only. The screen size itself is handled by the Sunshine script on your PC, not by Evertally.",
         build = function(body)
-            local y = -6
-            status = W.Header(body, "")
-            status:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            y = y - 28
-            toggle = W.Button(body, "", 220, function() P:Toggle(); paint() end)
-            toggle:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            toggle:SetTip("iPad mode", "Switches controller mode, the UI scale and the gamepad bar size together. Out of combat only.")
-            y = y - 40
+            local D = P.D
+            local LW, RW, GAP = 386, 386, 12
+            -- status
+            local top = card(body, 0, -4, LW + RW + GAP, 66)
+            dot = top:CreateTexture(nil, "ARTWORK"); dot:SetSize(12, 12); dot:SetPoint("TOPLEFT", top, "TOPLEFT", 18, -14)
+            status = W.Header(top, ""); status:SetPoint("LEFT", dot, "RIGHT", 8, 0)
+            sub = W.Label(top, "", "GameFontHighlightSmall"); sub:SetPoint("TOPLEFT", top, "TOPLEFT", 18, -36); sub:SetTextColor(0.7, 0.7, 0.74)
+            toggle = W.Button(top, "", 190, function() P:Toggle(); paint() end)
+            toggle:SetPoint("RIGHT", top, "RIGHT", -16, 0)
+            toggle:SetTip("Wayfarer mode", "Switches the gamepad interface, the UI scale, the gamepad bar size, the trackers and the Edit Mode layout together. Out of combat only. The game reloads the interface once when the gamepad option changes.")
 
-            local cb1 = W.Checkbox(body, "Switch the game to controller mode", function() return P.D().controller end, function(v) P.D().controller = v end)
-            cb1:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y); cb1:SetWidth(380)
-            y = y - 26
-            local cb2 = W.Checkbox(body, "Change the game's UI scale", function() return P.D().setUI end, function(v) P.D().setUI = v end)
-            cb2:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y); cb2:SetWidth(380)
-            y = y - 30
-
-            local s1 = W.Slider(body, "Game UI scale", 0.6, 1.15, 0.05, function() return P.D().uiScale end, function(v) P.D().uiScale = v end)
-            s1:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            y = y - 28
-            local s2 = W.Slider(body, "Gamepad bar size", 0.6, 2.0, 0.05, function() return P.D().barScale end, function(v)
-                P.D().barScale = v
+            local y0 = -80
+            -- the game
+            local g = card(body, 0, y0, LW, 156, "The game")
+            local cb1 = W.Checkbox(g, "Use the gamepad interface (Beta)", function() return D().controller end, function(v) D().controller = v end)
+            cb1:SetPoint("TOPLEFT", g, "TOPLEFT", 16, -34); cb1:SetWidth(340)
+            local cb2 = W.Checkbox(g, "Change the game's UI scale", function() return D().setUI end, function(v) D().setUI = v end)
+            cb2:SetPoint("TOPLEFT", g, "TOPLEFT", 16, -62); cb2:SetWidth(340)
+            local s1 = W.Slider(g, "Game UI scale", 0.6, 1.15, 0.05, function() return D().uiScale end, function(v) D().uiScale = v end)
+            s1:SetPoint("TOPLEFT", g, "TOPLEFT", 16, -96)
+            local s2 = W.Slider(g, "Gamepad bar size", 0.6, 2.0, 0.05, function() return D().barScale end, function(v)
+                D().barScale = v
                 if P.IsOn() and not inCombat() then barScale(true) end
             end)
-            s2:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            y = y - 34
-            local cb3 = W.Checkbox(body, "Shrink the Quest Compass to take less room", function() return P.D().setCompass end, function(v) P.D().setCompass = v end)
-            cb3:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y); cb3:SetWidth(380)
-            y = y - 28
-            local s3 = W.Slider(body, "Compass size", 0.5, 1.8, 0.05, function() return P.D().compassScale end, function(v) local d = P.D(); d.compassScale = v; if d.on and d.setCompass then setCompass(d.compassScale, d.compassRows) end end)
-            s3:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            y = y - 28
-            local s4 = W.Slider(body, "Compass rows", 3, 20, 1, function() return P.D().compassRows end, function(v) local d = P.D(); d.compassRows = v; if d.on and d.setCompass then setCompass(d.compassScale, d.compassRows) end end)
-            s4:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            y = y - 28
-            local cb4 = W.Checkbox(body, "Hide the XP / Gold bar at the top", function() return P.D().hidePulse end, function(v) P.D().hidePulse = v end)
-            cb4:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y); cb4:SetWidth(380)
-            y = y - 28
-            local layoutCycle = W.Cycle(body, "Edit Mode layout", function()
-                local o = { { value = "", text = "(don't change)" } }
-                for _, n in ipairs((P.Layouts())) do o[#o + 1] = { value = n, text = n } end
-                return o
-            end, function() return P.D().layout or "" end, function(v) P.D().layout = (v ~= "" and v) or nil end)
-            layoutCycle:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            layoutCycle.value:SetWidth(170)
-            y = y - 28
-            local layoutOff = W.Cycle(body, "Layout when off", function()
-                local o = { { value = "", text = "(your previous one)" } }
-                for _, n in ipairs((P.Layouts())) do o[#o + 1] = { value = n, text = n } end
-                return o
-            end, function() return P.D().layoutOff or "" end, function(v) P.D().layoutOff = (v ~= "" and v) or nil end)
-            layoutOff:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            layoutOff.value:SetWidth(170)
-            y = y - 34
+            s2:SetPoint("TOPLEFT", g, "TOPLEFT", 16, -124)
 
-            local apply = W.Button(body, "Apply sizes now", 140, function() P:ApplySizes() end)
-            apply:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            apply:SetTip("Apply sizes now", "Applies the UI scale slider while iPad mode is on. The bar size and the Compass sliders apply as you move them.")
-            local reset = W.Button(body, "Reset sliders", 110, function() P:ResetSliders(); if body.pad then body.pad.refresh() end end)
+            -- trackers
+            local t = card(body, LW + GAP, y0, RW, 156, "On-screen trackers")
+            local cb3 = W.Checkbox(t, "Shrink the Quest Compass", function() return D().setCompass end, function(v) D().setCompass = v end)
+            cb3:SetPoint("TOPLEFT", t, "TOPLEFT", 16, -34); cb3:SetWidth(340)
+            local s3 = W.Slider(t, "Compass size", 0.5, 1.8, 0.05, function() return D().compassScale end, function(v)
+                local d = D(); d.compassScale = v
+                if d.on and d.setCompass then setCompass(d.compassScale, d.compassRows) end
+            end)
+            s3:SetPoint("TOPLEFT", t, "TOPLEFT", 16, -62)
+            local s4 = W.Slider(t, "Compass rows", 3, 20, 1, function() return D().compassRows end, function(v)
+                local d = D(); d.compassRows = v
+                if d.on and d.setCompass then setCompass(d.compassScale, d.compassRows) end
+            end)
+            s4:SetPoint("TOPLEFT", t, "TOPLEFT", 16, -90)
+            local cb4 = W.Checkbox(t, "Hide the XP / Gold bar", function() return D().hidePulse end, function(v) D().hidePulse = v end)
+            cb4:SetPoint("TOPLEFT", t, "TOPLEFT", 16, -124); cb4:SetWidth(340)
+
+            -- layouts
+            local y1 = y0 - 156 - GAP
+            local l = card(body, 0, y1, LW, 100, "Edit Mode layouts")
+            local function layoutOptions(first)
+                return function()
+                    local o = { { value = "", text = first } }
+                    for _, n in ipairs((P.Layouts())) do o[#o + 1] = { value = n, text = n } end
+                    return o
+                end
+            end
+            local lay = W.Cycle(l, "On the road", layoutOptions("(don't change)"), function() return D().layout or "" end, function(v) D().layout = (v ~= "" and v) or nil end)
+            lay:SetPoint("TOPLEFT", l, "TOPLEFT", 16, -36); lay.value:SetWidth(150)
+            local layOff = W.Cycle(l, "At camp", layoutOptions("(your previous one)"), function() return D().layoutOff or "" end, function(v) D().layoutOff = (v ~= "" and v) or nil end)
+            layOff:SetPoint("TOPLEFT", l, "TOPLEFT", 16, -66); layOff.value:SetWidth(150)
+
+            -- tools
+            local k = card(body, LW + GAP, y1, RW, 100, "Tools")
+            local apply = W.Button(k, "Apply UI scale now", 160, function() P:ApplySizes() end)
+            apply:SetPoint("TOPLEFT", k, "TOPLEFT", 16, -36)
+            apply:SetTip("Apply UI scale now", "Applies the UI scale slider while Wayfarer mode is on. The bar size and the Compass sliders apply as you move them.")
+            local reset = W.Button(k, "Reset sliders", 130, function() P:ResetSliders(); if body.pad then body.pad.refresh() end end)
             reset:SetPoint("LEFT", apply, "RIGHT", 10, 0)
-            reset:SetTip("Reset sliders", "Puts the sliders back to their starting values. It does not turn iPad mode on or off.")
-            local probe = W.Button(body, "Check controller settings", 170, function() P.Probe() end)
-            probe:SetPoint("LEFT", reset, "RIGHT", 10, 0)
-            probe:SetTip("Check controller settings", "Prints which controller settings this game client has, in chat.")
-            y = y - 40
+            reset:SetTip("Reset sliders", "Puts the sliders back to their starting values. It does not turn Wayfarer mode on or off.")
+            local probe = W.Button(k, "Check gamepad settings", 200, function() P.Probe() end)
+            probe:SetPoint("TOPLEFT", k, "TOPLEFT", 16, -64)
+            probe:SetTip("Check gamepad settings", "Prints which gamepad settings this game client has, in chat.")
 
-            local note = W.Label(body, "Streaming from an iPad: the screen resolution is switched by the Sunshine script on your PC when the stream starts. Changing the UI scale can move your other windows a little. Turning iPad mode off puts everything it changed back, including your old Compass size and rows. Typing in chat needs the iPad keyboard (three-finger tap in Moonlight).", "GameFontHighlightSmall")
-            note:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
-            note:SetWidth(620)
-            note:SetTextColor(0.7, 0.7, 0.74)
-            body.pad = { s1 = s1, s2 = s2, s3 = s3, s4 = s4, cb1 = cb1, cb2 = cb2, cb3 = cb3, cb4 = cb4, lay = layoutCycle, layOff = layoutOff, paint = paint }
+            local note = W.Label(body, "Streaming from an iPad? The screen resolution is switched by the Sunshine script on your PC when the stream starts. Changing the UI scale can move other windows a little; returning to camp puts everything back, including your old Compass size and rows. Typing in chat needs the iPad keyboard (three-finger tap in Moonlight).", "GameFontHighlightSmall")
+            note:SetPoint("TOPLEFT", body, "TOPLEFT", 6, y1 - 100 - 14)
+            note:SetWidth(770)
+            note:SetTextColor(0.62, 0.62, 0.68)
+
+            body.pad = { s1 = s1, s2 = s2, s3 = s3, s4 = s4, cb1 = cb1, cb2 = cb2, cb3 = cb3, cb4 = cb4, lay = lay, layOff = layOff, paint = paint }
             body.pad.refresh = function()
-                body.pad.s1.Refresh(body.pad.s1); body.pad.s2.Refresh(body.pad.s2); body.pad.s3.Refresh(body.pad.s3); body.pad.s4.Refresh(body.pad.s4)
+                s1.Refresh(s1); s2.Refresh(s2); s3.Refresh(s3); s4.Refresh(s4)
             end
             paint()
         end,
         refresh = function(body)
-            if body.pad then
-                body.pad.s1.Refresh(body.pad.s1); body.pad.s2.Refresh(body.pad.s2)
-                body.pad.s3.Refresh(body.pad.s3); body.pad.s4.Refresh(body.pad.s4)
-                body.pad.cb1:Refresh(); body.pad.cb2:Refresh(); body.pad.cb3:Refresh(); body.pad.cb4:Refresh(); body.pad.lay:Refresh(); body.pad.layOff:Refresh()
+            local p = body.pad
+            if p then
+                p.s1.Refresh(p.s1); p.s2.Refresh(p.s2); p.s3.Refresh(p.s3); p.s4.Refresh(p.s4)
+                p.cb1:Refresh(); p.cb2:Refresh(); p.cb3:Refresh(); p.cb4:Refresh(); p.lay:Refresh(); p.layOff:Refresh()
             end
             paint()
         end,
