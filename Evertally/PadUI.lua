@@ -148,7 +148,9 @@ function P:Apply(on)
         barScale(false)
         if p and p.cRows then setCompass(p.cScale, p.cRows) end
         if p and p.display and ns.Pulse and ns.Pulse.SetDisplay then ns.Pulse:SetDisplay(p.display) end
-        if p and p.layout and d.layout and d.layout ~= "" then setLayout(p.layout) end
+        local off = layoutIndex(d.layoutOff)
+        if off then setLayout(off)
+        elseif p and p.layout and d.layout and d.layout ~= "" then setLayout(p.layout) end
         d.on = false
         ns:Print("iPad mode OFF. Your earlier settings are back. If the gamepad bar is still showing, type /reload.")
     end
@@ -241,6 +243,14 @@ function P.Page()
             end, function() return P.D().layout or "" end, function(v) P.D().layout = (v ~= "" and v) or nil end)
             layoutCycle:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
             layoutCycle.value:SetWidth(170)
+            y = y - 28
+            local layoutOff = W.Cycle(body, "Layout when off", function()
+                local o = { { value = "", text = "(your previous one)" } }
+                for _, n in ipairs((P.Layouts())) do o[#o + 1] = { value = n, text = n } end
+                return o
+            end, function() return P.D().layoutOff or "" end, function(v) P.D().layoutOff = (v ~= "" and v) or nil end)
+            layoutOff:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
+            layoutOff.value:SetWidth(170)
             y = y - 34
 
             local apply = W.Button(body, "Apply sizes now", 140, function() P:ApplySizes() end)
@@ -258,7 +268,7 @@ function P.Page()
             note:SetPoint("TOPLEFT", body, "TOPLEFT", 8, y)
             note:SetWidth(620)
             note:SetTextColor(0.7, 0.7, 0.74)
-            body.pad = { s1 = s1, s2 = s2, s3 = s3, s4 = s4, cb1 = cb1, cb2 = cb2, cb3 = cb3, cb4 = cb4, lay = layoutCycle, paint = paint }
+            body.pad = { s1 = s1, s2 = s2, s3 = s3, s4 = s4, cb1 = cb1, cb2 = cb2, cb3 = cb3, cb4 = cb4, lay = layoutCycle, layOff = layoutOff, paint = paint }
             body.pad.refresh = function()
                 body.pad.s1.Refresh(body.pad.s1); body.pad.s2.Refresh(body.pad.s2); body.pad.s3.Refresh(body.pad.s3); body.pad.s4.Refresh(body.pad.s4)
             end
@@ -268,7 +278,7 @@ function P.Page()
             if body.pad then
                 body.pad.s1.Refresh(body.pad.s1); body.pad.s2.Refresh(body.pad.s2)
                 body.pad.s3.Refresh(body.pad.s3); body.pad.s4.Refresh(body.pad.s4)
-                body.pad.cb1:Refresh(); body.pad.cb2:Refresh(); body.pad.cb3:Refresh(); body.pad.cb4:Refresh(); body.pad.lay:Refresh()
+                body.pad.cb1:Refresh(); body.pad.cb2:Refresh(); body.pad.cb3:Refresh(); body.pad.cb4:Refresh(); body.pad.lay:Refresh(); body.pad.layOff:Refresh()
             end
             paint()
         end,
