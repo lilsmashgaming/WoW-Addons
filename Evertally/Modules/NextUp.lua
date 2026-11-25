@@ -1072,7 +1072,7 @@ function M:Rank()
             value, work = a.xp, WORK.turnin
             if a.minutes <= 1.5 then value = value * 1.5      -- already close: hand it in on the way
             elseif a.later and a.later > 0 and a.minutes > 3 then
-                value = value * 0.45                              -- you will be back here for the others anyway: one trip, not two
+                value = value * 0.15                              -- you will be back here for the others anyway: one trip, not two
                 a.batch = a.later
             end
         elseif a.kind == "dungeon" then
@@ -1599,6 +1599,7 @@ function M:RowTip(row)
         tt:AddLine(("%s away"):format(fmtMin(a.minutes or 0)), 0.8, 0.8, 0.85)
         local why = {}
         if a.kind == "turnin" then why[#why + 1] = "ready to hand in" end
+        if a.batch then why[#why + 1] = ("waiting: %d more of your quests hand in here"):format(a.batch) end
         if a.near then why[#why + 1] = "on the way" end
         if a.rem and a.rem < 0.6 and a.kind == "objective" then why[#why + 1] = "already partly done" end
         if (a.minutes or 99) <= 5 then why[#why + 1] = "close by" end
@@ -3032,6 +3033,11 @@ function M:Probe()
     if self.xpTable then for _ in pairs(self.xpTable) do dn = dn + 1 end end
     add("QuestieDB quest XP table: " .. (self.xpTable and (dn .. " quests (exact XP, no '~')") or "NOT available (XP is estimated)"))
     local pl = self.plan
+    for _, a in ipairs(self.cands or {}) do
+        if a.kind == "turnin" then
+            add(("hand-in %s: %s away, %d unfinished solo quests hand in within 2 min of it%s"):format(tostring(a.title), fmtMin(a.minutes or 0), a.later or 0, a.batch and " -> waits for them" or ""))
+        end
+    end
     add("zone plan: " .. (pl and ((pl.dry and "zone dry, " or "") .. "move to " .. tostring(pl.name) .. " (" .. tostring(pl.ready) .. " ready)") or "stay here"))
     do
         local z = Z()
