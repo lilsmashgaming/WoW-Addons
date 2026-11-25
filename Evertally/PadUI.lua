@@ -38,12 +38,28 @@ function P.ControllerCVar()
 end
 
 function P.Probe()
-    local names = { "GamePadEnable", "GamePadEnabled", "GamePadCursorEnable", "GamePadEmulateShift", "GamePadEmulateCtrl",
-        "GamePadEmulateAlt", "GamePadCursorLeftClick", "GamePadCursorRightClick", "GamePadUIScale", "GamePadTouchpadCursor" }
-    for _, n in ipairs(names) do
-        local ok, v = pcall(GetCVar, n)
-        ns:Print(n .. ": " .. ((ok and v ~= nil) and tostring(v) or "not on this client"))
+    -- every game setting with "gamepad" in its name, found from the game's own list of console commands
+    local found = {}
+    if C_Console and C_Console.GetAllCommands then
+        local ok, all = pcall(C_Console.GetAllCommands)
+        if ok and type(all) == "table" then
+            for _, c in ipairs(all) do
+                local n = c.command
+                if type(n) == "string" and n:lower():find("gamepad") then found[#found + 1] = n end
+            end
+        end
     end
+    if #found == 0 then
+        found = { "GamePadEnable", "GamePadEnabled", "GamePadUIEnable", "GamePadUI", "GamePadCursorEnable", "GamePadEmulateShift",
+            "GamePadEmulateCtrl", "GamePadEmulateAlt", "GamePadCursorLeftClick", "GamePadCursorRightClick", "GamePadUIScale", "GamePadTouchpadCursor" }
+        ns:Print("I could not read the game's full list, so I am trying common names.")
+    end
+    table.sort(found)
+    for _, n in ipairs(found) do
+        local ok, v = pcall(GetCVar, n)
+        ns:Print(n .. ": " .. ((ok and v ~= nil) and tostring(v) or "(no value)"))
+    end
+    ns:Print(("%d gamepad settings listed."):format(#found))
 end
 
 function P.IsOn() return ns.db and ns.db.pad and ns.db.pad.on and true or false end
