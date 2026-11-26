@@ -236,6 +236,8 @@ SlashCmdList["EVERTALLY"] = function(msg)
         ns:Print("Added " .. d.name .. ". Open settings > Windows to choose its rows.")
     elseif cmd == "dump" then
         dump()
+    elseif cmd == "savediag" or cmd == "claude" then
+        if ns.Debug then ns.Debug:SaveForClaude() end
     elseif cmd == "debug" or cmd == "diag" then
         if arg == "chat" then
             g.debug = not g.debug

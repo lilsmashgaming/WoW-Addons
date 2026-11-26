@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Debug: new "Save for Claude (reloads)" button (also /et savediag). It runs every report, stores the result in the saved data and reloads the UI so it reaches disk, where it can be read without copy and paste. The Errors report now also lists every Lua error from any addon this session, counted, not only ones that name Evertally.
 - Debug: new "Taint scan" report names which addon wrote into the game's own tables or globals (issecurevariable), and it runs by itself the moment the game's "secret values ... untainted execution" error fires, adding the result to the Errors report. Error list now keeps 200 lines.
 - Talk: reading a quest no longer closes a reward's tooltip (and Shift gear comparison) when the text moves to the next page. Reward icons stay up between pages, and auto-advance waits while your mouse is on a reward.
 - Ledger: new Deals tab with four views: Vendor beats AH (buy from the auction house and sell to a vendor, or vendor what you hold when a vendor pays more than listing would net), Deals to buy (listed far below the item's OWN usual price), Selling high (priced well above its own usual price, with what you hold), and Moved (biggest changes since the scan before).

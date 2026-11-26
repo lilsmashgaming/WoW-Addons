@@ -7,6 +7,7 @@ ns.Debug = D
 
 local ERR_MAX = 200
 D.errors = {}
+D.anyErrors = {}           -- every Lua error this session from any addon, counted (newest last), for the saved diagnostic
 
 -- A short trail of the moments Evertally changes gear, macros, key bindings or game settings (the only things that make the game
 -- fire action-bar events from inside Evertally's own code). Times match the lines in Logs\taint.log, so a taint line can be tied to an action.
@@ -116,6 +117,14 @@ function D:Install()
     local old = geterrorhandler()
     seterrorhandler(function(msg)
         local m = tostring(msg)
+        pcall(function()
+            local key = m:sub(1, 300)
+            for _, e in ipairs(D.anyErrors) do
+                if e.key == key then e.count = e.count + 1; e.last = date and date("%H:%M:%S") or "?"; return end
+            end
+            if #D.anyErrors >= 15 then table.remove(D.anyErrors, 1) end
+            D.anyErrors[#D.anyErrors + 1] = { key = key, text = m:sub(1, 1800), count = 1, first = date and date("%H:%M:%S") or "?", last = date and date("%H:%M:%S") or "?" }
+        end)
         if not D.scanned and m:find("untainted execution", 1, true) and D.TaintScan then
             -- the game's secret-values error: take the taint scan right now, while it is still true, so the Errors report carries it
             D.scanned = true
@@ -531,9 +540,19 @@ function D:GroupFinderReport()
 end
 
 function D:ErrorReport()
-    if #self.errors == 0 then return { "No Evertally Lua errors captured since login." } end
-    local L = { ("%d Lua error(s) captured since login:"):format(#self.errors) }
-    for _, e in ipairs(self.errors) do L[#L + 1] = e end
+    local L = {}
+    if #self.errors == 0 then L[1] = "No Evertally Lua errors captured since login."
+    else
+        L[1] = ("%d Lua error(s) naming Evertally captured since login:"):format(#self.errors)
+        for _, e in ipairs(self.errors) do L[#L + 1] = e end
+    end
+    L[#L + 1] = ""
+    L[#L + 1] = "Every Lua error from any addon this session (counted, newest last):"
+    if #self.anyErrors == 0 then L[#L + 1] = "  (none)" end
+    for _, e in ipairs(self.anyErrors) do
+        L[#L + 1] = ("  x%d  first %s  last %s"):format(e.count, e.first, e.last)
+        for line in tostring(e.text):gmatch("[^\n]+") do L[#L + 1] = "    " .. line end
+    end
     return L
 end
 
@@ -783,6 +802,22 @@ function D:Run(which)
     f.status:SetText(("%d lines. The text is selected: press Ctrl+C, then paste it into a bug report."):format(#lines))
 end
 
+-- Runs every report and stores the result in the saved variables, then reloads the UI so the game writes it to disk.
+-- (An addon cannot write other files; the saved-variables file Evertally.lua in WTF\\Account\\<account>\\SavedVariables is what gets read.)
+function D:SaveForClaude(noReload)
+    local lines = self:Collect("all")
+    ns.db.diag = { when = date and date("%Y-%m-%d %H:%M:%S") or "?", version = ns.version, lines = lines }
+    if self.frame and self.frame.status then self.frame.status:SetText(("Saved %d lines for Claude. Reloading the UI to write them to disk..."):format(#lines)) end
+    if noReload then return #lines end
+    if InCombatLockdown and InCombatLockdown() then
+        ns:Print(("Diagnostics saved (%d lines). You are in combat: type /reload when it is safe so they reach the disk."):format(#lines))
+        return #lines
+    end
+    ns:Print(("Diagnostics saved (%d lines). Reloading so they reach the disk."):format(#lines))
+    if C_Timer and C_Timer.After then C_Timer.After(0.6, ReloadUI) elseif ReloadUI then ReloadUI() end
+    return #lines
+end
+
 function D:Create()
     local f = CreateFrame("Frame", "EvertallyDebugPanel", UIParent)
     self.frame = f
@@ -834,6 +869,11 @@ function D:Create()
     pick:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
     f:HookScript("OnHide", function() menu:Hide() end)
     f.menu = menu
+    local save = W.Button(f, "Save for Claude (reloads)", 230, function() D:SaveForClaude() end)
+    save:SetHeight(24)
+    save:SetPoint("LEFT", pick, "RIGHT", 12, 0)
+    save:SetTip("Save for Claude", "Runs every report, stores the result in Evertally's saved data and reloads the UI so it is written to disk, where Claude can read it. Use it right after the problem happens, ideally in the dungeon.")
+    f.save = save
     f.chat = W.Button(f, "", 170, function()
         ns.db.general.debug = not ns.db.general.debug
         D:Paint()
