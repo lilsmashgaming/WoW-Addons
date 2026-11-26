@@ -766,6 +766,8 @@ local REPORTS = {
     { "Errors", "ErrorReport" },
 }
 
+D.REPORTS = REPORTS
+
 function D:Collect(which)
     local out = {}
     for _, r in ipairs(REPORTS) do
@@ -784,6 +786,12 @@ end
 -- Window
 ---------------------------------------------------------------------
 function D:Show(which)
+    -- the Diagnostics page in the hub replaces the old window; the window stays only as a fallback if the hub is missing
+    if ns.Hub and ns.Hub.Open and not self.forceWindow then
+        self.want = which or "all"
+        ns.Hub:Open("diag")
+        return
+    end
     local f = self.frame or self:Create()
     f:Show()
     self:Run(which or "all")
@@ -933,4 +941,9 @@ end
 
 local starter = CreateFrame("Frame")
 starter:RegisterEvent("PLAYER_LOGIN")
-starter:SetScript("OnEvent", function() D:Install() end)
+starter:SetScript("OnEvent", function()
+    D:Install()
+    -- which safe switches were in force when the game loaded, so the page can tell when a reload is needed
+    D.loadOff = {}
+    for k, v in pairs((ns.db and ns.db.general and ns.db.general.off) or {}) do D.loadOff[k] = v end
+end)

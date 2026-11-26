@@ -49,4 +49,5 @@ PadUI.lua
 Hub.lua
 PvP.lua
 Debug.lua
+DebugUI.lua
 Init.lua

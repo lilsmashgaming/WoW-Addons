@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Debug is now a Diagnostics page in the hub (rail > ADDON > Diagnostics; /et debug opens it). Capture card: Save for Claude, Taint log and Chat debug checkboxes. Safe mode card: one tickbox per feature with a description on hover, Turn all off, Restore all, and a Reload now button that appears when a change needs it. Reports card: one button per check, result in a selectable box below. The old window is gone.
 - Debug: new "Save for Claude (reloads)" button (also /et savediag). It runs every report, stores the result in the saved data and reloads the UI so it reaches disk, where it can be read without copy and paste. The Errors report now also lists every Lua error from any addon this session, counted, not only ones that name Evertally.
 - Debug: new "Taint scan" report names which addon wrote into the game's own tables or globals (issecurevariable), and it runs by itself the moment the game's "secret values ... untainted execution" error fires, adding the result to the Errors report. Error list now keeps 200 lines.
 - Talk: reading a quest no longer closes a reward's tooltip (and Shift gear comparison) when the text moves to the next page. Reward icons stay up between pages, and auto-advance waits while your mouse is on a reward.

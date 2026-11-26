@@ -740,8 +740,14 @@ function Hub:Init()
     if ns.Pad and ns.Pad.Page then
         local sp = ns.Pad.Page(); sp.gap, sp.section = true, "ON THE ROAD"; self:AddPage(sp)
     end
+    local settingsPage = true
     self:AddPage({ id = "settings", title = "Settings", icon = "rail:settings", sub = "", noHeader = true, gap = true, section = "ADDON",
         railTip = "Every option, with a description and a search box.", build = function() end, onShow = settingsShow, onHide = settingsHide })
+    if ns.Debug and ns.Debug.Page then
+        local dp = ns.Debug:Page()
+        dp.railTip = "Save a report for Claude, switch features off to find a cause, run individual checks."
+        self:AddPage(dp)
+    end
 end
 
 -- refresh the open page now and then (cheap), so numbers on Home stay current
