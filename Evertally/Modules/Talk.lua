@@ -616,7 +616,14 @@ function M:Tick(dt)
             f.autoBar:SetWidth(math.max(1, floor((f:GetWidth() - 2 * TEXT_X) * frac)))
             f.autoBar:Show()
         end
-        if left <= 0 and not (f.IsMouseOver and f:IsMouseOver() and IsMouseButtonDown and IsMouseButtonDown("LeftButton")) then
+        -- while the mouse is on a reward icon you are looking at its tooltip or comparing it with your gear: hold the page
+        local onReward
+        for _, b in ipairs(f.itemBtns or {}) do
+            if b:IsShown() and b.IsMouseOver and b:IsMouseOver() then onReward = true; break end
+        end
+        if onReward and left <= 0 then
+            av.autoAt = GetTime() + 0.5
+        elseif left <= 0 and not (f.IsMouseOver and f:IsMouseOver() and IsMouseButtonDown and IsMouseButtonDown("LeftButton")) then
             av.autoAt = nil
             self:Advance()
             return
@@ -683,12 +690,14 @@ end
 
 function M:PaintItems()
     local v, f = self.view, self.frame
-    for _, b in ipairs(f.itemBtns) do b:Hide() end
+    -- the reward buttons are NOT hidden and shown again on every page: hiding one under your mouse closes its tooltip and the
+    -- Shift gear comparison with it. Buttons stay up while they are still needed; only the unused ones are hidden (below).
+    local function hideFrom(n) for i = n, #f.itemBtns do f.itemBtns[i]:Hide() end end
     f.itemLabel:SetText("")
     f.itemMoney:SetText("")
     f.xpBadge:Hide()
     if f.shelfRule then f.shelfRule:Hide() end
-    if not v or not (self:OnLastPage() or hasShelf(v)) then return end
+    if not v or not (self:OnLastPage() or hasShelf(v)) then hideFrom(1) return end
     local list, label = {}, nil
     if v.kind == "progress" then
         list = v.required or {}
@@ -748,6 +757,7 @@ function M:PaintItems()
         b:Show()
         x = x + 48
     end
+    hideFrom(#list + 1)
     local m = (v.kind == "progress") and money(v.needMoney) or money(v.rewardMoney)
     local bits = {}
     if m then bits[#bits + 1] = "|cffe8b34f" .. ((v.kind == "progress") and "Gold needed:" or "Gold:") .. "|r  " .. m end
