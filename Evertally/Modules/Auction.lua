@@ -677,6 +677,9 @@ function M:RecordHistory(p, items)
     -- real scan counter: every saved scan counts, however close together
     p.scans = (p.scans or 0) + 1
     p.firstScan = p.firstScan or now()
+    -- compare this scan with what was known before and update every item's usual price (LedgerInsight.lua); this runs before the new points are
+    -- written, so stats seeded from old history never count this scan twice
+    if self.LearnScan then pcall(self.LearnScan, self, p, items) end
     p.scanLog = p.scanLog or {}
     p.scanLog[#p.scanLog + 1] = now()
     while #p.scanLog > 30 do table.remove(p.scanLog, 1) end

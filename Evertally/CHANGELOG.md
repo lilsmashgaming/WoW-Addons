@@ -3,6 +3,10 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Ledger: new Deals tab with four views: Vendor beats AH (buy from the auction house and sell to a vendor, or vendor what you hold when a vendor pays more than listing would net), Deals to buy (listed far below the item's OWN usual price), Selling high (priced well above its own usual price, with what you hold), and Moved (biggest changes since the scan before).
+- Ledger learns from every scan: each item keeps a usual price and a usual swing, updated on every scan and damped against one-off spikes, so cheap and expensive mean cheap or expensive for that item. Existing price history seeds the first stats, nothing already scanned is wasted. The Learned page and the Deals footer say how the last scan compared with the one before (dearer, cheaper, new, no longer listed).
+- Vendor sell prices are learned once per item (the game is asked a few at a time while the Deals page is open) and kept.
+- Find (Waymarks): new "Items and patterns" search. Type the name of a pattern, recipe or any item and see which vendors sell it, nearest first, with zone and coordinates; click a result for a waypoint and the map, right-click to save it as a note. The item list is read in slices the first time, so the game never stalls.
 - Talk: quest reward icons now glow by rarity (rim and halo in grey/white/green/blue/purple/orange), so you can tell the good gear at a glance.
 - Quest Compass: a hand-in more than a few minutes away is no longer sent first when other quests you are still doing are handed in at the same place; it waits so you make one trip instead of two (hand-ins close by still come first). /et debug lists each hand-in with how many other quests hand in near it.
 - Fishing: Shift+Space jumps while Space is the fishing key, and the fishing key can be changed (Space, middle mouse, mouse side buttons, F, G or X) in the Fishing settings.

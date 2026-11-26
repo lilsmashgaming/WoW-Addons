@@ -19,7 +19,7 @@ local KIND = {
 local CONF = { high = "High confidence", medium = "Medium confidence", low = "Low confidence" }
 local CONFCOL = { high = "|cff73d98c", medium = "|cffe8b34f", low = "|cffb0b0b8" }
 local PAGES = {
-    { "bags", "Bags", "rail:purse" }, { "mine", "Listings", "log" }, { "market", "Market", "rail:zones" }, { "overview", "Overview", "rail:ledger" },
+    { "bags", "Bags", "rail:purse" }, { "mine", "Listings", "log" }, { "market", "Market", "rail:zones" }, { "deals", "Deals", "flip" }, { "overview", "Overview", "rail:ledger" },
     { "crafting", "Crafting", "prof:Blacksmithing" }, { "sales", "Sales", "coin" }, { "learned", "Learned", "rail:stats" },
 }
 
@@ -93,6 +93,7 @@ function M:MakePages(P)
     end
     P.tabs.mine:SetTip("Listings", "Your own auctions, and whether anyone has undercut them at your last price scan.")
     P.tabs.market:SetTip("Market", "Search any item and see its saved prices, price history and which vendors sell it.")
+    P.tabs.deals:SetTip("Deals", "Vendor prices that beat the auction house, items listed far below their own usual price, items selling high, and what moved since your last scan. Learned from every scan.")
     P.tabs.overview:SetTip("Overview", "Suggestions from what Ledger has learned, with how sure it is and what each rests on.")
     P.tabs.crafting:SetTip("Crafting", "Profit per craft for the recipes YOUR character has learned. Open each profession window once so Ledger can read them.")
     P.tabs.sales:SetTip("Sales", "What you sold, from auction mail and vendors, and what each item earned.")
@@ -201,6 +202,8 @@ function M:MakePages(P)
     P.pages.market = P.market
     local bg = newPage("bags")
     if self.BuildBagsPage then self:BuildBagsPage(bg) end
+    local dp = newPage("deals")
+    if self.BuildDealsPage then self:BuildDealsPage(dp, { head = head, text = text, grid = grid }) end
     local mp = newPage("mine")
     if self.BuildMinePage then self:BuildMinePage(mp, { head = head, text = text, grid = grid }) end
     self.page = "bags"
@@ -225,6 +228,8 @@ function M:LedgerRefresh()
         self:PaintBags()
     elseif id == "mine" then
         if self.PaintMine then self:PaintMine() end
+    elseif id == "deals" then
+        if self.PaintDeals then self:PaintDeals() end
     elseif id == "overview" then
         local o = P.pages.overview
         local sug = self:Suggestions()
@@ -312,6 +317,7 @@ function M:LedgerRefresh()
             ("|cffe8b34fYour sales|r  %d recorded from sale mail and vendors. They show what really sold for you, and teach the real auction cut."):format(L.sales),
             ("|cffe8b34fVendor prices|r  %d. Learned when you open a vendor window or buy something."):format(L.vendorPrices),
             ("|cffe8b34fRecipes|r  %d learned recipes read from your profession windows. Nothing is read for professions you do not have."):format(L.recipes),
+            ("|cffe8b34fUsual prices|r  Every scan updates each item's usual price and usual swing, so Deals can tell cheap from normal for that item. %s"):format(self:CompareLine() or "Scan again to see how prices moved."),
             ("|cffe8b34fAuction cut|r  %.1f%%, %s."):format(L.cut * 100, L.cutLearned and "learned from your own sale mails" or "assumed until Ledger reads 3 of your sale mails"),
             "",
             ("|cffe8b34fHow sure is Ledger?|r  %s%s|r: %s."):format(CONFCOL[L.conf] or "", CONF[L.conf] or L.conf, L.why),

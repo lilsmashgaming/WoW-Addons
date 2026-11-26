@@ -607,8 +607,143 @@ function M:Services()
     return list
 end
 
+
+---------------------------------------------------------------------
+-- Items for sale: search a pattern / recipe / any item by name and see which vendors sell it, from QuestieDB.
+-- The item list is walked a slice per frame the first time (so the game never stalls) and kept for the session.
+---------------------------------------------------------------------
+local ITEM_SLICE = 500
+function M:ItemIndexState() return self.itemIx end
+
+function M:StartItemIndex()
+    if self.itemIx then return self.itemIx end
+    local lib = _G.LibQuestieDB
+    local ix = { names = {}, lower = {}, pos = 0, total = 0, found = 0, done = false }
+    self.itemIx = ix
+    if not (lib and lib.Item and lib.Item.Get) then ix.done, ix.err = true, "Item search needs the QuestieDB addon (it comes with Questie)." return ix end
+    local ok, ids = pcall(function() return lib.Item.GetAllIds and lib.Item.GetAllIds() end)
+    local list = {}
+    if ok and type(ids) == "table" then
+        for _, id in ipairs(ids) do list[#list + 1] = id end
+        if #list == 0 then for id in pairs(ids) do if type(id) == "number" then list[#list + 1] = id end end end
+    end
+    if #list == 0 then
+        -- no id list on this build: fall back to items Ledger already knows (priced, bought from vendors, in your recipes)
+        local seen = {}
+        local A = ns.Auction
+        local p = A and A.Prices and A:Prices()
+        for id in pairs(p and p.items or {}) do if not seen[id] then seen[id] = true; list[#list + 1] = id end end
+        for id in pairs(p and p.names or {}) do if not seen[id] then seen[id] = true; list[#list + 1] = id end end
+        ix.partial = true
+    end
+    ix.ids, ix.total = list, #list
+    local f = CreateFrame("Frame")
+    ix.frame = f
+    f:SetScript("OnUpdate", function(self)
+        local lib2 = _G.LibQuestieDB
+        local stop = math.min(ix.total, ix.pos + ITEM_SLICE)
+        while ix.pos < stop do
+            ix.pos = ix.pos + 1
+            local id = ix.ids[ix.pos]
+            local okV, vs = pcall(lib2.Item.Get, id, "vendors")
+            if okV and type(vs) == "table" and #vs > 0 then
+                local okN, nm = pcall(lib2.Item.Get, id, "name")
+                if okN and type(nm) == "string" and nm ~= "" then
+                    ix.names[id] = nm
+                    ix.lower[id] = nm:lower()
+                    ix.found = ix.found + 1
+                end
+            end
+        end
+        if ix.pos >= ix.total then
+            ix.done = true
+            self:SetScript("OnUpdate", nil)
+            if M.UI and M.UI.frame and M.UI.frame:IsShown() and M.UI.RefreshFind then M.UI:RefreshFind() end
+        elseif M.UI and M.UI.frame and M.UI.frame:IsShown() and ix.pos % (ITEM_SLICE * 8) == 0 and M.UI.RefreshFind then
+            M.UI:RefreshFind()
+        end
+    end)
+    return ix
+end
+
+-- vendors of one item as Find rows (honours the faction filter)
+function M:ItemVendors(id, fac, pw, ixz)
+    local lib = _G.LibQuestieDB
+    local out = {}
+    local ok, ids = pcall(lib.Item.Get, id, "vendors")
+    if not (ok and type(ids) == "table") then return out end
+    local N = lib.Npc
+    for _, npc in ipairs(ids) do
+        local okN, name = pcall(N.Get, npc, "name")
+        if okN and name then
+            local okF, fr = pcall(N.Get, npc, "friendlyToFaction")
+            local hide = self.db.ownFaction and fac and okF and type(fr) == "string" and fr ~= "" and not fr:find(fac, 1, true)
+            local okS, spawns = pcall(N.Get, npc, "spawns")
+            local area, pt
+            if okS and type(spawns) == "table" then
+                for a, pts in pairs(spawns) do
+                    if pts[1] and (not area or a < area) then area, pt = a, pts[1] end
+                end
+            end
+            if area and not hide then
+                local okB, sub = pcall(N.Get, npc, "subName")
+                local r = { id = npc, name = name, sub = (okB and type(sub) == "string") and sub or "", area = area, zone = ixz and ixz.root(area) or area,
+                    x = pt[1], y = pt[2], friendly = (okF and type(fr) == "string") and fr or "", tier = 0, vendor = true, itemId = id }
+                r.dist = self:ServiceDist(r, pw)
+                out[#out + 1] = r
+            end
+        end
+    end
+    return out
+end
+
+function M:SearchItems(query)
+    local q = (query or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    local ix = self:StartItemIndex()
+    if ix.err then return nil, ix.err end
+    if #q < 2 then return {}, nil, nil, "Type at least two letters of an item or pattern name, for example the name of a pattern or recipe." end
+    local matches = {}
+    for id, low in pairs(ix.lower) do
+        local at = low:find(q, 1, true)
+        if at then matches[#matches + 1] = { id = id, name = ix.names[id], at = at, len = #low } end
+    end
+    table.sort(matches, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end         -- names that start with the text first
+        if a.len ~= b.len then return a.len < b.len end
+        return a.name < b.name
+    end)
+    local fac = M.PlayerFaction and M.PlayerFaction()
+    local pw = self:PlayerWorld()
+    local ixz = Z and Z:BuildIndex()
+    local out = {}
+    local shown = 0
+    for _, m in ipairs(matches) do
+        if shown >= 12 then break end
+        local rows = self:ItemVendors(m.id, fac, pw, ixz)
+        if #rows > 0 then
+            shown = shown + 1
+            table.sort(rows, function(a, b)
+                local da, db = a.dist or math.huge, b.dist or math.huge
+                if da ~= db then return da < db end
+                return a.name < b.name
+            end)
+            for i = 1, math.min(#rows, 6) do
+                local r = rows[i]
+                r.itemName = m.name
+                r.more = (i == 1 and #rows > 6) and (#rows - 6) or nil
+                out[#out + 1] = r
+            end
+        end
+    end
+    local note
+    if not ix.done then note = ("Still reading the item list (%d%%); more results may appear."):format(ix.total > 0 and math.floor(ix.pos / ix.total * 100) or 0)
+    elseif ix.partial then note = "This QuestieDB build has no full item list, so only items Evertally has already seen can be searched." end
+    return out, nil, nil, note, #matches
+end
+
 -- Find categories: { key, label, test(rec) }
 M.FIND = {}
+M.FIND[1] = { key = "item", label = "Items and patterns", test = function() return false end, item = true }
 for _, p in ipairs(PROFS) do
     local name = p[1]
     M.FIND[#M.FIND + 1] = { key = "prof:" .. name, label = name .. " trainers", test = function(r) return r.trainer and r.prof == name end, prof = true }
@@ -628,12 +763,14 @@ local function playerFaction()
     local f = UnitFactionGroup and UnitFactionGroup("player")
     if f == "Alliance" then return "A" elseif f == "Horde" then return "H" end
 end
+M.PlayerFaction = playerFaction
 
 -- Results for a find category + search text.
 -- opts.sort: "near" (default) | "rank" | "zone";  opts.tier: only that trainer rank (1-6)
 -- Each result gets .dist (straight-line yards from the player, nil if unknown / other continent).
 function M:Search(catKey, query, opts)
     opts = opts or {}
+    if catKey == "item" then return self:SearchItems(query) end
     local svc, why = self:Services()
     if not svc then return nil, why end
     local cat

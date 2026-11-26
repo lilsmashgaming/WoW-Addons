@@ -37,6 +37,7 @@ Modules\LedgerBags.lua
 Modules\LedgerEnchant.lua
 Modules\LedgerInventory.lua
 Modules\LedgerMine.lua
+Modules\LedgerInsight.lua
 Travel.lua
 ZonesUI.lua
 HandyUI.lua

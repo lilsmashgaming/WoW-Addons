@@ -500,7 +500,7 @@ function UI:Create()
     ft:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
     ft:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
     self.tabs.find = ft
-    self.findCat = self.findCat or "prof:Enchanting"
+    self.findCat = self.findCat or "item"
     local CAT_W = 184
     ft.cats = W.List(ft, CAT_W, #M.FIND * 22, {
         rowHeight = 22,
@@ -564,6 +564,14 @@ function UI:Create()
         render = function(row, r)
             local nameCol = (r.tier and r.tier > 0) and ("|c" .. (TIER_COL[r.tier] or "ffffd24a")) or "|cffffffff"
             local zone = Z:ZoneName(r.zone) or "?"
+            if r.itemName then
+                paintRich(row, r.idx or 0, serviceIcon(r),
+                    "|cff7fd0ff" .. r.itemName .. "|r",
+                    r.name .. ((r.sub ~= "") and (" |cff9a9aa5(" .. r.sub .. ")|r") or "") .. (r.more and (" |cff9a9aa5+" .. r.more .. " more vendors|r") or ""),
+                    distText(r.dist),
+                    ("|cffb8b8c0%s  %.0f, %.0f|r"):format(zone, r.x, r.y))
+                return
+            end
             paintRich(row, r.idx or 0, serviceIcon(r),
                 r.name,
                 (r.sub ~= "") and (nameCol .. r.sub .. "|r") or "",
@@ -575,8 +583,8 @@ function UI:Create()
                 local function save(layer)
                     local map = M:ServiceMap(r)
                     if not map then ns:Print("The client has no map for that spot; I can't save it as a note."); return end
-                    M:Add(layer, { map = map, x = r.x / 100, y = r.y / 100, cat = "trainer",
-                        title = r.name, text = r.sub ~= "" and r.sub or "" })
+                    M:Add(layer, { map = map, x = r.x / 100, y = r.y / 100, cat = r.itemName and "vendor" or "trainer",
+                        title = r.itemName and (r.itemName .. " (" .. r.name .. ")") or r.name, text = r.itemName and ("Sold by " .. r.name) or (r.sub ~= "" and r.sub or "") })
                     ns:Print("Saved a note for " .. r.name .. ".")
                 end
                 ns.Menu:Open(row, {
@@ -591,7 +599,7 @@ function UI:Create()
         end,
         onEnter = function(r, row)
             W.ShowTip(row, function(tt)
-                tt:AddLine(r.name, 1, 0.82, 0)
+                if r.itemName then tt:AddLine(r.itemName, 0.5, 0.82, 1); tt:AddLine("Sold by " .. r.name, 1, 0.82, 0) else tt:AddLine(r.name, 1, 0.82, 0) end
                 if r.sub ~= "" then tt:AddLine(r.sub, 0.9, 0.9, 0.9) end
                 tt:AddLine((Z:ZoneName(r.zone) or "?") .. (r.area ~= r.zone and (", " .. (Z:ZoneName(r.area) or "")) or "") .. ("  %.1f, %.1f"):format(r.x, r.y), 0.7, 0.7, 0.75)
                 local dt = M.FormatDist(r.dist)
@@ -623,7 +631,9 @@ end
 
 function UI:RefreshFind()
     local ft = self.tabs.find
-    local list, why, cat = M:Search(self.findCat, ft.search:GetText(), { sort = self.findSort, tier = self.findTier })
+    local list, why, cat, note, total = M:Search(self.findCat, ft.search:GetText(), { sort = self.findSort, tier = self.findTier })
+    local isItem = self.findCat == "item"
+    ft.searchHint:SetText(isItem and "|cff6a6a74Search an item or pattern, e.g. Red Linen Bag|r" or "|cff6a6a74Search name, rank or zone|r")
     ft.facBtn:SetLabel(M.db.ownFaction and "My faction only" or "Both factions")
     ft.sortBtn:SetLabel(labelOf(FIND_SORTS, self.findSort))
     ft.cats:Redraw()
@@ -639,9 +649,10 @@ function UI:RefreshFind()
     for i, r in ipairs(list) do r.idx = i end
     ft.results:SetItems(list)
     ft.empty:SetShown(#list == 0)
-    ft.empty:SetText("Nothing matches. Try another rank, clear the search, or switch the faction filter.")
+    ft.empty:SetText(isItem and (note or "No vendor sells an item with that name. Patterns dropped by monsters or taught by trainers are not sold, so they will not appear here.") or "Nothing matches. Try another rank, clear the search, or switch the faction filter.")
+    if isItem and #list > 0 and note then ft.hint:SetShown(true) end
     local known = M:PlayerWorld() and true or false
-    ft.hint:SetText(("%d found.  %s"):format(#list, known and "Distances are straight-line from where you stand." or "Distances appear once your position is known."))
+    ft.hint:SetText(isItem and (note or ("%d vendor spots for the best matches.  Click one for a waypoint and the map."):format(#list)) or ("%d found.  %s"):format(#list, known and "Distances are straight-line from where you stand." or "Distances appear once your position is known."))
     if self.foot then self.foot:SetText(("%d found. Click a result for a waypoint and the map. Right-click to save it as a note."):format(#list)) end
 end
 
