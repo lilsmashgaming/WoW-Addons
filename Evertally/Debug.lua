@@ -5,7 +5,7 @@ local Art = ns.Art
 local D = {}
 ns.Debug = D
 
-local ERR_MAX = 30
+local ERR_MAX = 200
 D.errors = {}
 
 -- A short trail of the moments Evertally changes gear, macros, key bindings or game settings (the only things that make the game
@@ -41,6 +41,62 @@ D.Clean = clean
 
 local function yn(v) return v and "yes" or "NO" end
 
+-- Who has written into the game's own tables? issecurevariable names the addon that last touched a variable. Blizzard code that reads
+-- something an addon wrote runs "tainted" and then cannot read hidden values (the "secret values ... untainted execution" error).
+local SCAN_TABLES = { "GameTooltip", "TooltipDataProcessor", "TooltipUtil", "C_TooltipInfo", "Enum", "StaticPopupDialogs", "UISpecialFrames", "SlashCmdList",
+    "Settings", "UIParent", "WorldFrame", "TooltipDataHandlerMixin", "GameTooltipDataMixin", "UNIT_POPUP", "CompactUnitFrame", "UnitPopupManager" }
+function D:TaintScan()
+    local L = {}
+    if not issecurevariable then return { "issecurevariable is not available on this client." } end
+    local byAddon = {}
+    local function check(t, k)
+        local ok, secure, by = pcall(issecurevariable, t, k)
+        if ok and secure == false then return by or "?" end
+    end
+    for k in pairs(_G) do
+        if type(k) == "string" then
+            local by = check(nil, k)
+            if by then
+                byAddon[by] = byAddon[by] or {}
+                byAddon[by][#byAddon[by] + 1] = k
+            end
+        end
+    end
+    local names = {}
+    for by in pairs(byAddon) do names[#names + 1] = by end
+    table.sort(names)
+    L[#L + 1] = "Globals written by addons (count per addon):"
+    for _, by in ipairs(names) do L[#L + 1] = ("  %s: %d"):format(by, #byAddon[by]) end
+    local mine = byAddon["Evertally"] or {}
+    table.sort(mine)
+    if #mine > 0 then
+        L[#L + 1] = "Evertally globals: " .. table.concat(mine, ", ", 1, math.min(#mine, 80))
+    end
+    L[#L + 1] = ""
+    L[#L + 1] = "Entries inside the game's own tables that an addon wrote (table.key = addon):"
+    local any = false
+    for _, tn in ipairs(SCAN_TABLES) do
+        local t = _G[tn]
+        if type(t) == "table" then
+            local n = 0
+            local okp = pcall(function()
+                for k in pairs(t) do
+                    if (type(k) == "string" or type(k) == "number") then
+                        local by = check(t, k)
+                        if by then
+                            n = n + 1; any = true
+                            if n <= 25 then L[#L + 1] = ("  %s.%s = %s"):format(tn, tostring(k), by) end
+                        end
+                    end
+                end
+            end)
+            if n > 25 then L[#L + 1] = ("  %s: ... and %d more"):format(tn, n - 25) end
+        end
+    end
+    if not any then L[#L + 1] = "  (none found in the tables checked)" end
+    return L
+end
+
 -- remember Lua errors that mention Evertally (the previous handler still runs, so nothing is hidden)
 -- taint logging: writes Logs\taint.log so "action blocked" errors can be traced. Remembered and re-applied at login.
 function D:ApplyTaintLog()
@@ -60,6 +116,15 @@ function D:Install()
     local old = geterrorhandler()
     seterrorhandler(function(msg)
         local m = tostring(msg)
+        if not D.scanned and m:find("untainted execution", 1, true) and D.TaintScan then
+            -- the game's secret-values error: take the taint scan right now, while it is still true, so the Errors report carries it
+            D.scanned = true
+            local okS, lines = pcall(D.TaintScan, D)
+            if okS then
+                D.errors[#D.errors + 1] = ("[%s] secret-values error seen; taint scan follows"):format(date and date("%H:%M:%S") or "?")
+                for _, l in ipairs(lines) do D.errors[#D.errors + 1] = l end
+            end
+        end
         if m:find("Evertally", 1, true) then
             local n = #D.errors
             if n >= ERR_MAX then table.remove(D.errors, 1) end
@@ -678,6 +743,7 @@ local REPORTS = {
     { "PvP window", "PvPWindowReport" },
     { "Group Finder", "GroupFinderReport" },
     { "Taint trail", "TrailReport" },
+    { "Taint scan", "TaintScan" },
     { "Errors", "ErrorReport" },
 }
 
