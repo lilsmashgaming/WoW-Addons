@@ -3,6 +3,9 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Ledger > Listings now totals your auctions: the possible gold if everything sells (and about what is left after the auction cut), and what has already sold and is waiting in your mail.
+- Fishing macro no longer sits greyed out without a pole: its icon is Fishing (the spell) while a pole is on and your pole's own icon while it is off. An existing Fishing macro keeps itself in step with your pole (out of combat).
+- Ledger now tells sold, expired and cancelled auctions apart from your mail: cancelled mail is counted on its own and no longer counts as "unsold" (so it cannot make an item look "slow for you"). Two stacks of one item expiring together are both counted now.
 - Debug is now a Diagnostics page in the hub (rail > ADDON > Diagnostics; /et debug opens it). Capture card: Save for Claude, Taint log and Chat debug checkboxes. Safe mode card: one tickbox per feature with a description on hover, Turn all off, Restore all, and a Reload now button that appears when a change needs it. Reports card: one button per check, result in a selectable box below. The old window is gone.
 - Debug: new "Save for Claude (reloads)" button (also /et savediag). It runs every report, stores the result in the saved data and reloads the UI so it reaches disk, where it can be read without copy and paste. The Errors report now also lists every Lua error from any addon this session, counted, not only ones that name Evertally.
 - Debug: new "Taint scan" report names which addon wrote into the game's own tables or globals (issecurevariable), and it runs by itself the moment the game's "secret values ... untainted execution" error fires, adding the result to the Errors report. Error list now keeps 200 lines.

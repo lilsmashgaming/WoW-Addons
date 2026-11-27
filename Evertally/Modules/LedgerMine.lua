@@ -188,7 +188,7 @@ function M:MyAuctions()
     local s = self:Store()
     local rec = s and s.mine and s.mine[self:CharKey()]
     if not rec then return nil end
-    local rows, sum = {}, { total = 0, undercut = 0, lowest = 0, sold = 0, noprice = 0, scanTime = nil }
+    local rows, sum = {}, { total = 0, undercut = 0, lowest = 0, sold = 0, noprice = 0, scanTime = nil, worth = 0, soldWorth = 0, items = 0 }
     local cheapest = {}
     for _, r in ipairs(rec.list) do
         if not r.sold then
@@ -216,6 +216,8 @@ function M:MyAuctions()
             row.hint = max(1, floor(low) - 1)
         end
         if low then sum.scanTime = scanT or sum.scanTime end
+        local value = (u or 0) * (r.n or 1)
+        if r.sold then sum.soldWorth = sum.soldWorth + value else sum.worth = sum.worth + value; sum.items = sum.items + (r.n or 1) end
         sum.total = sum.total + 1
         rows[#rows + 1] = row
     end
@@ -289,6 +291,8 @@ function M:BuildMinePage(page, helpers)
         page.rowBtn[i] = b
     end
     page.foot = text(page, W, 12, -430, 750, { 0.6, 0.6, 0.66 })
+    page.total = text(page, W, 12, -462, 750, { 0.9, 0.85, 0.6 })
+    page.total:SetHeight(40)
     page.foot:ClearAllPoints()
     page.foot:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 12, 22)
 end
@@ -313,9 +317,9 @@ function M:MineTip(owner, row)
     else
         GameTooltip:AddLine("This item was not in your last price scan, so there is nothing to compare with.", 0.8, 0.8, 0.85, true)
     end
-    local sold, expired, med = self:OwnRecord(row.id)
+    local sold, expired, med, canc = self:OwnRecord(row.id)
     if sold + expired > 0 then
-        GameTooltip:AddLine(("Your record: %d sold, %d expired unsold%s."):format(sold, expired, med and (", sold ones took about %.0f h"):format(med) or ""), 0.75, 0.75, 0.8, true)
+        GameTooltip:AddLine(("Your record: %d sold, %d expired unsold%s%s."):format(sold, expired, med and (", sold ones took about %.0f h"):format(med) or "", (canc or 0) > 0 and (", %d cancelled"):format(canc) or ""), 0.75, 0.75, 0.8, true)
     end
     GameTooltip:Show()
 end
@@ -341,12 +345,14 @@ function M:PaintMine()
         page.sub:SetText("")
         page.msg:SetText("Evertally has not read your auctions yet.\nOpen the auction house and the game's own Auctions tab once, or press Refresh my auctions. It only reads the list; nothing is posted, cancelled or changed.")
         page.foot:SetText("")
+        if page.total then page.total:SetText("") end
         return
     end
     if #rows == 0 then
         page.sub:SetText(("Read %s."):format(self.Ago and self.Ago(readAt) or "just now"))
         page.msg:SetText("You have no auctions listed.")
         page.foot:SetText("")
+        if page.total then page.total:SetText("") end
         return
     end
     page.msg:SetText("")
@@ -356,6 +362,13 @@ function M:PaintMine()
     if sum.sold > 0 then bits[#bits + 1] = ("%d sold"):format(sum.sold) end
     local scan = sum.scanTime and ("Prices compared with your scan from %s."):format(self.Ago and self.Ago(sum.scanTime) or "?") or "No price scan to compare with yet."
     page.sub:SetText(table.concat(bits, ", ") .. ". Your list read " .. (self.Ago and self.Ago(readAt) or "just now") .. ". " .. scan)
+    if page.total then
+        local cut = self.Cut and self:Cut() or 0.05
+        local t = ("Possible gold if everything sells: |cffffd060%s|r (about %s after the %.0f%% auction cut), for %d item%s on %d listing%s."):format(
+            money(floor(sum.worth)), money(floor(sum.worth * (1 - cut))), cut * 100, sum.items, sum.items == 1 and "" or "s", sum.total - sum.sold, (sum.total - sum.sold) == 1 and "" or "s")
+        if sum.soldWorth > 0 then t = t .. ("\nAlready sold, waiting in your mail: about %s."):format(money(floor(sum.soldWorth))) end
+        page.total:SetText(t)
+    end
     for i = 1, min(#rows, ROWS) do
         local r = rows[i]
         page.rowData[i] = r

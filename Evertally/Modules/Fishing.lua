@@ -547,8 +547,26 @@ local MACRO_NAME = "Fishing"
 -- The one fishing button. It is a secure button, so the game itself runs what it says, one action per press:
 --   pole not on  -> equip your fishing pole      pole on -> cast Fishing
 -- Evertally only changes what the NEXT press will do (out of combat), it never presses anything.
+-- The icon follows your gear: Fishing (the spell) once a pole is on, your pole's own icon while it is not. The spell shows
+-- greyed out without a pole, so the pole icon is what you see until the press has put it on.
 function M:MacroBody()
+    local nm = self.PoleId and select(2, pcall(function() local id = self:PoleId(); return id and itemName(id) end))
+    if type(nm) == "string" and nm ~= "" and not nm:find("[;\n]") then
+        return "#showtooltip [equipped:Fishing Poles] Fishing; " .. nm .. "\n/click EvertallyFishBtn"
+    end
     return "#showtooltip Fishing\n/click EvertallyFishBtn"
+end
+
+-- keep an existing Fishing macro's text in step with your pole (out of combat only; never creates one)
+function M:SyncMacro()
+    if InCombatLockdown and InCombatLockdown() then return end
+    if not (GetMacroIndexByName and GetMacroBody and EditMacro) then return end
+    local okI, idx = pcall(GetMacroIndexByName, MACRO_NAME)
+    idx = okI and tonumber(idx) or 0
+    if not idx or idx < 1 then return end
+    local body = self:MacroBody()
+    local okB, cur = pcall(GetMacroBody, idx)
+    if okB and cur ~= body then pcall(EditMacro, idx, MACRO_NAME, nil, body) end
 end
 
 local btn = CreateFrame("Button", "EvertallyFishBtn", UIParent, "SecureActionButtonTemplate")
@@ -602,6 +620,7 @@ function M:Arm()
     end
     self:CheckPole()
     self:UpdateKeys()
+    pcall(self.SyncMacro, self)
 end
 
 -- the tracker lives as long as the pole is in your hand: once it has been worn and then comes off, the tracker closes

@@ -112,16 +112,19 @@ function M:ReadMail()
                 end
             end
         else
-            -- not an invoice: expired / returned auction mail has no invoice, so look at the subject
-            local okH, _, _, snd, sub = pcall(GetInboxHeaderInfo, i)
-            if okH and type(sub) == "string" and sub:lower():find("expired") then
-                local key = "exp|" .. sub .. "|" .. tostring(snd) .. "|" .. floor(now() / 3600)
+            -- not an invoice: expired and cancelled auction mail has no invoice, so the subject tells them apart
+            local okH, _, _, snd, sub, _, _, dl = pcall(GetInboxHeaderInfo, i)
+            local low = okH and type(sub) == "string" and sub:lower() or ""
+            local kind = (low:find("cancel") and "cancelled") or (low:find("expired") and "expired") or nil
+            if kind then
+                local link = GetInboxItemLink and select(2, pcall(GetInboxItemLink, i, 1))
+                local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+                local cnt = GetInboxItem and select(4, pcall(GetInboxItem, i, 1))
+                -- one key per mail (item, stack size, sender, days left), so two stacks of one item are both counted
+                local key = kind .. "|" .. sub .. "|" .. tostring(id) .. "|" .. tostring(cnt) .. "|" .. tostring(snd) .. "|" .. floor((now() + (num(dl) or 0) * 86400) / 900)
                 if not s.mailSeen[key] then
                     s.mailSeen[key] = now()
-                    local link = GetInboxItemLink and select(2, pcall(GetInboxItemLink, i, 1))
-                    local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
-                    local cnt = GetInboxItem and select(4, pcall(GetInboxItem, i, 1))
-                    self:AddSale({ id = id, name = sub, n = num(cnt) or 1, net = 0, kind = "expired" })
+                    self:AddSale({ id = id, name = sub, n = num(cnt) or 1, net = 0, kind = kind })
                     added = added + 1
                 end
             end
@@ -395,10 +398,12 @@ end
 function M:OwnRecord(id)
     local s = self:Store()
     if not s or not id then return 0, 0 end
-    local sold, expired = 0, 0
+    local sold, expired, cancelled = 0, 0, 0
     for _, r in ipairs(s.sales) do
         if r.id == id then
-            if r.kind == "ah" then sold = sold + (r.n or 1) elseif r.kind == "expired" then expired = expired + (r.n or 1) end
+            if r.kind == "ah" then sold = sold + (r.n or 1)
+            elseif r.kind == "expired" then expired = expired + (r.n or 1)
+            elseif r.kind == "cancelled" then cancelled = cancelled + (r.n or 1) end
         end
     end
     local sp = s.speed and s.speed[id]
@@ -409,7 +414,7 @@ function M:OwnRecord(id)
         table.sort(t)
         med = t[floor((#t + 1) / 2)]
     end
-    return sold, expired, med
+    return sold, expired, med, cancelled
 end
 
 -- How fast does an item really sell? The auction list never says who bought, so this reads the evidence it does have:
@@ -424,7 +429,7 @@ function M:Demand(id)
     local hs = self:History(id)
     local pts = {}
     for _, e in ipairs(hs) do if e[1] <= DEMAND_DAYS * 24 and e[2] and e[2] > 0 then pts[#pts + 1] = e end end
-    local sold, expired, medH = self:OwnRecord(id)
+    local sold, expired, medH, cancelled = self:OwnRecord(id)
     out.sold, out.expired, out.medHours = sold, expired, medH
     if #pts >= 3 then
         local hours, allDrop, buyDrop, buyN, biggest, usable = 0, 0, 0, 0, 0, 0
@@ -483,7 +488,7 @@ function M:Demand(id)
     end
     if sold + expired > 0 then
         out.own = ("you: %d sold, %d expired"):format(sold, expired)
-        out.why = out.why .. (" Your own listings: %d sold, %d expired unsold%s."):format(sold, expired, medH and (", sold ones took about %.0f h"):format(medH) or "")
+        out.why = out.why .. (" Your own listings: %d sold, %d expired unsold%s%s."):format(sold, expired, medH and (", sold ones took about %.0f h"):format(medH) or "", (cancelled or 0) > 0 and (", %d cancelled by you (not counted as unsold)"):format(cancelled) or "")
         if expired > sold * 2 then out.kind = "slow"; out.label = "slow for you" end
     end
     return out
