@@ -143,6 +143,27 @@ end
 ---------------------------------------------------------------------
 -- Building a "view" from the game's current dialogue
 ---------------------------------------------------------------------
+-- Is this quest of yours ready to hand in? The quest windows do not always say, so ask the quest log (by id, else by title).
+local function questDone(id, title)
+    local Q = _G.C_QuestLog
+    if not Q then return nil end
+    local function chk(qid)
+        if not qid then return nil end
+        local f = Q.ReadyForTurnIn or Q.IsComplete
+        if type(f) ~= "function" then return nil end
+        local ok, r = pcall(f, qid)
+        if ok and r ~= nil then return r and true or false end
+    end
+    local r = chk(id)
+    if r ~= nil or not (title and title ~= "" and Q.GetNumQuestLogEntries and Q.GetInfo) then return r end
+    local okN, n = pcall(Q.GetNumQuestLogEntries)
+    for i = 1, (okN and tonumber(n)) or 0 do
+        local okI, info = pcall(Q.GetInfo, i)
+        if okI and type(info) == "table" and not info.isHeader and info.title == title then return chk(info.questID) end
+    end
+    return nil
+end
+
 local function entriesFromGossip()
     local list = {}
     local gi = C_GossipInfo
@@ -153,7 +174,7 @@ local function entriesFromGossip()
         if type(av) == "table" or type(ac) == "table" then
             gotModern = true
             for _, q in ipairs(ac or {}) do
-                list[#list + 1] = { kind = "active", text = str(q.title), id = q.questID, complete = q.isComplete and true or false, level = q.questLevel }
+                list[#list + 1] = { kind = "active", text = str(q.title), id = q.questID, complete = (q.isComplete and true) or questDone(q.questID, str(q.title)) or false, level = q.questLevel }
             end
             for _, q in ipairs(av or {}) do
                 list[#list + 1] = { kind = "avail", text = str(q.title), id = q.questID, level = q.questLevel }
@@ -173,7 +194,7 @@ local function entriesFromGossip()
             local stride = max(1, floor(#r / n))
             for i = 1, n do
                 list[#list + 1] = { kind = "active", text = str(r[(i - 1) * stride + 1]), index = i,
-                    level = r[(i - 1) * stride + 2], complete = r[(i - 1) * stride + 4] and true or false }
+                    level = r[(i - 1) * stride + 2], complete = (r[(i - 1) * stride + 4] and true) or questDone(nil, str(r[(i - 1) * stride + 1])) or false }
             end
         end
     end
@@ -196,7 +217,9 @@ local function entriesFromGreeting()
     local list = {}
     local na = call(GetNumActiveQuests) or 0
     for i = 1, na do
-        list[#list + 1] = { kind = "active", text = str(call(GetActiveTitle, i)), index = i, complete = nil }
+        local title = str(call(GetActiveTitle, i))
+        local qid = GetActiveQuestID and call(GetActiveQuestID, i) or nil
+        list[#list + 1] = { kind = "active", text = title, index = i, id = qid, complete = questDone(qid, title) }
     end
     local nv = call(GetNumAvailableQuests) or 0
     for i = 1, nv do

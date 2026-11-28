@@ -15,6 +15,7 @@ local PREFIX = "EVTSYNC"
 local CHUNK = 200            -- characters of quest ids per message (the game allows 255 bytes)
 S.theirs = {}                -- [short name] = { ids = {[qid]=true}, n = count, at = GetTime() }
 S.buf = {}                   -- chunks still arriving, per sender
+local members                -- (defined below)
 
 local function call(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -50,13 +51,33 @@ function S.MyQuests()
     return ids, list
 end
 
-local function send(text)
-    local ch = channel()
+S.stat = { sent = 0, got = 0, result = nil, regResult = nil, lastFrom = nil, whispered = false }
+
+-- send on the party channel, or (target given) straight to one player; remembers what the game answered
+local function send(text, target)
+    local ch = target and "WHISPER" or channel()
     if not ch then return false end
     local fn = (_G.C_ChatInfo and C_ChatInfo.SendAddonMessage) or _G.SendAddonMessage
-    if not fn then return false end
-    pcall(fn, PREFIX, text, ch)
+    if not fn then S.stat.result = "no send call"; return false end
+    local ok, res = pcall(fn, PREFIX, text, ch, target)
+    S.stat.sent = S.stat.sent + 1
+    S.stat.result = ok and (res == nil and "sent" or tostring(res)) or ("error: " .. tostring(res))
     return true
+end
+
+-- the party channel did not get an answer: talk to each missing player directly instead
+local function whisperMissing()
+    local any = false
+    for _, nm in ipairs(members()) do
+        if not S.theirs[nm] then
+            any = true
+            send("R", nm)
+            local _, list = S.MyQuests()
+            local msg = ("L|1|1|%s"):format(table.concat(list, ","))
+            if #msg <= 250 then send(msg, nm) end
+        end
+    end
+    if any then S.stat.whispered = true end
 end
 
 -- send my list in a few small messages; "L|part|parts|ids"
@@ -85,19 +106,33 @@ end
 function S:Sync()
     if not channel() then ns:Print("Party Sync: you are not in a party."); return false end
     S.asked = GetTime and GetTime() or 0
+    S.stat.whispered = false
     send("R")
     self:SendMine()
     self:Refresh()
-    if _G.C_Timer and C_Timer.After then C_Timer.After(6, function() S:Refresh() end) end
+    if _G.C_Timer and C_Timer.After then
+        C_Timer.After(3, function() whisperMissing(); S:Refresh() end)
+        C_Timer.After(7, function() S:Refresh() end)
+    end
     return true
 end
 
 local function onMessage(prefix, text, _, sender)
     if prefix ~= PREFIX or type(text) ~= "string" then return end
+    S.stat.got = S.stat.got + 1
+    S.stat.lastFrom = tostring(sender)
     local name = short(sender)
     if not name or name == (UnitName and UnitName("player")) then return end
     if text == "R" then
         S:SendMine()
+        -- answer by whisper as well when the sender reached us that way
+        if name and not S.theirs[name] and _G.C_Timer and C_Timer.After then
+            C_Timer.After(1, function()
+                local _, list = S.MyQuests()
+                local msg = ("L|1|1|%s"):format(table.concat(list, ","))
+                if #msg <= 250 then send(msg, name) end
+            end)
+        end
         return
     end
     local part, parts, body = text:match("^L|(%d+)|(%d+)|(.*)$")
@@ -130,7 +165,7 @@ local function done(id)
     return _G.C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and call(C_QuestLog.IsQuestFlaggedCompleted, id) and true or false
 end
 
-local function members()
+members = function()
     local out = {}
     local n = _G.GetNumSubgroupMembers and call(GetNumSubgroupMembers) or 0
     for i = 1, n do
@@ -187,6 +222,9 @@ function S:Text()
         local waiting = S.asked and ((GetTime and GetTime() or 0) - S.asked) < 6
         lines[#lines + 1] = waiting and ("|cff9a9aa5Waiting for: " .. table.concat(missing, ", ") .. "|r")
             or ("|cff9a9aa5No answer from " .. table.concat(missing, ", ") .. ". They need Evertally (this version) to sync.|r")
+        local st = S.stat
+        lines[#lines + 1] = ("|cff6a6a74Link check: sent %d, game said '%s', answers received %d%s%s|r"):format(st.sent, tostring(st.result), st.got,
+            st.lastFrom and (", last from " .. st.lastFrom) or "", st.whispered and ", tried direct whispers too" or "")
     end
     return table.concat(lines, "\n")
 end
@@ -265,7 +303,7 @@ local pending
 ev:SetScript("OnEvent", function(_, event, a, b, c, d)
     if event == "PLAYER_LOGIN" then
         local reg = (_G.C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix) or _G.RegisterAddonMessagePrefix
-        if reg then pcall(reg, PREFIX) end
+        if reg then local ok, r = pcall(reg, PREFIX); S.stat.regResult = ok and tostring(r) or "error" end
     elseif event == "CHAT_MSG_ADDON" then
         onMessage(a, b, c, d)
     elseif event == "GROUP_ROSTER_UPDATE" then

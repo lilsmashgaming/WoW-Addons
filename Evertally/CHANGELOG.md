@@ -3,6 +3,8 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Party Sync: if the party channel gets no answer in 3 seconds it now whispers each missing player directly (addon whispers are invisible), the other side answers the same way, and the window shows a link check line (what the game said to each send and how many answers arrived) so a failed sync says why. Both of you need this version.
+- Talk: quests you can hand in now show the turn-in question mark in the quest list even when the quest window does not say they are complete (it asks your quest log, by id or title), instead of the plain log book icon.
 - Ledger > Listings now totals your auctions: the possible gold if everything sells (and about what is left after the auction cut), and what has already sold and is waiting in your mail.
 - Fishing macro no longer sits greyed out without a pole: its icon is Fishing (the spell) while a pole is on and your pole's own icon while it is off. An existing Fishing macro keeps itself in step with your pole (out of combat).
 - Ledger now tells sold, expired and cancelled auctions apart from your mail: cancelled mail is counted on its own and no longer counts as "unsold" (so it cannot make an item look "slow for you"). Two stacks of one item expiring together are both counted now.
