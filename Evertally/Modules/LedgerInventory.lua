@@ -48,6 +48,7 @@ function M:BankBagIds()
     local E = _G.Enum and Enum.BagIndex
     if E and E.Bank then ids[#ids + 1] = E.Bank else ids[#ids + 1] = -1 end
     local first = (_G.NUM_BAG_SLOTS or 4) + 1
+    if E and type(E.ReagentBag) == "number" and E.ReagentBag >= first then first = E.ReagentBag + 1 end   -- the reagent bag is not a bank bag
     local last = first + (_G.NUM_BANKBAGSLOTS or 7) - 1
     for b = first, last do ids[#ids + 1] = b end
     return ids

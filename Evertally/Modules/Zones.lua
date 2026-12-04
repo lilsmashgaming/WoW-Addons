@@ -20,7 +20,7 @@ local M = ns:NewModule("zones", "Zone Guide", {
     },
     options = {
         { type = "cycle", key = "listFilter", label = "Zone list shows", choices = {
-            { "fit", "Best for me" }, { "progress", "In progress" },
+            { "route", "Level route" }, { "fit", "Best for me" }, { "progress", "In progress" },
             { "almost", "Closest to 100%" }, { "all", "All zones" }, { "dungeons", "Dungeons" }, { "class", "Class & professions" } } },
         { type = "cycle", key = "sort", label = "Sort quests", choices = {
             { "level", "By level" }, { "nearest", "Nearest first" } } },
@@ -807,10 +807,224 @@ function M:Verdict(s)
     return top.name .. " ranks higher: " .. table.concat(why, ", ") .. "."
 end
 
+
+---------------------------------------------------------------------
+-- Level route: "from 35 to 37 go here". A forward simulation of your levelling, a leg at a time.
+-- Each step picks the zone that gives the most XP per minute (trip + settling in + quest work) from the quests you
+-- can still do, plays that zone out until it dries up (or the level range runs out), then picks the next one from there.
+-- XP is an estimate: quest XP from the database plus about a third more for the kills on the way.
+---------------------------------------------------------------------
+local ROUTE_KILLS, ROUTE_MIN_PER_QUEST, ROUTE_SETTLE = 1.3, 6, 3
+
+local function routeEligible(s, rec)
+    local st = s.states[rec.id]
+    local state, why = st and st[1], st and st[2]
+    if state == "available" or state == "log" then return true end
+    if state == "locked" and type(why) == "string" and (why:find("^needs level") or why:find("^after:") or why:find("^start:")) then return true end
+    return false
+end
+
+function M:LevelRoute()
+    local stats = self:Stats()
+    local ix = self.index
+    local P = self.profile
+    if not (stats and ix and P) then return {} end
+    local NU = ns.NextUp
+    if not (NU and NU.EstXP and NU.XP_TO_NEXT) then return {} end
+    local xpTab = NU.XP_TO_NEXT
+    local cap = math.min(60, (GetMaxPlayerLevel and tonumber(GetMaxPlayerLevel())) or 60)
+    local lvl = P.level
+    if lvl >= cap then return {} end
+    local xpIn = (UnitXP and UnitXP("player")) or 0
+
+    -- zones that can be part of a route, each with its quests sorted by level
+    local zones = {}
+    for zone, s in pairs(stats) do
+        if not (s.dungeon or s.enemy or s.city or s.category) then
+            local q = {}
+            for _, rec in ipairs(ix.byZone[zone] or {}) do
+                if routeEligible(s, rec) and not (self.char.skipped and self.char.skipped[rec.id]) then q[#q + 1] = rec end
+            end
+            if #q >= 3 then
+                table.sort(q, function(a, b) if a.lvl ~= b.lvl then return a.lvl < b.lvl end return a.id < b.id end)
+                zones[#zones + 1] = { zone = zone, s = s, q = q, used = {} }
+            end
+        end
+    end
+
+    local xpMemo = {}
+    local function xpFor(rec, l)
+        local key = rec.id * 100 + l
+        local v = xpMemo[key]
+        if v == nil then v = NU:EstXP(rec, l) or 0; xpMemo[key] = v end
+        return v
+    end
+    local function usable(rec, l)
+        if rec.minLvl and rec.minLvl > l then return false end
+        local f = M.Fit(rec.lvl, l)
+        return f == "comfy" or f == "stretch"
+    end
+    -- run (or just measure) a stay in zone z from level l with xpIn
+    local function stay(z, l, xin, commit)
+        local tmp = {}
+        local n, xp, mins = 0, 0, 0
+        local startL = l
+        while l < cap and l < startL + 6 do
+            local pick
+            for _, rec in ipairs(z.q) do
+                if not z.used[rec.id] and not tmp[rec.id] and usable(rec, l) then pick = rec; break end
+            end
+            if not pick then break end
+            tmp[pick.id] = true
+            if commit then z.used[pick.id] = true end
+            local g = xpFor(pick, l) * ROUTE_KILLS
+            n = n + 1; xp = xp + g; mins = mins + ROUTE_MIN_PER_QUEST
+            xin = xin + g
+            while l < cap and xin >= (xpTab[l] or 1e9) do xin = xin - xpTab[l]; l = l + 1 end
+        end
+        return n, xp, mins, l, xin
+    end
+
+    local hubCache = {}
+    local function hubOf(zone)
+        local h = hubCache[zone]
+        if h == nil then h = self:FirstHub(zone) or false; hubCache[zone] = h end
+        return h or nil
+    end
+    local function travelMin(from, to)
+        if not from then
+            local tr = self:TravelEstimate(to)
+            return (tr and tr.min) or 10
+        end
+        if from == to then return 0 end
+        local T = self.Travel
+        local a, b = hubOf(from), hubOf(to)
+        if T and T.WalkMinutes and a and b and a.x and b.x then
+            local ok, m = pcall(T.WalkMinutes, T, { zone = from, x = a.x, y = a.y }, { zone = to, x = b.x, y = b.y })
+            if ok and type(m) == "number" then return m end
+        end
+        return 12
+    end
+
+    local legs = {}
+    local here = self:CurrentZone()
+    local cur = here
+    local first = true
+    while lvl < cap and #legs < 9 do
+        -- quick pool score to keep the work small, then a real measure on the best few
+        local cands = {}
+        for _, z in ipairs(zones) do
+            local n, xp, mins = stay(z, lvl, xpIn, false)
+            if n >= 3 then cands[#cands + 1] = { z = z, rough = xp / (mins + 5) } end
+        end
+        table.sort(cands, function(a, b) return a.rough > b.rough end)
+        local best, bestScore
+        for i = 1, math.min(6, #cands) do
+            local z = cands[i].z
+            local n, xp, mins, l2 = stay(z, lvl, xpIn, false)
+            local tr = (first and cur == z.zone) and 0 or travelMin(first and here or cur, z.zone)
+            local score = xp / (tr + ROUTE_SETTLE + mins)
+            if cur == z.zone then score = score * 1.15 end          -- staying put saves a trip
+            if not bestScore or score > bestScore then best, bestScore = z, score; best.tr = tr end
+        end
+        if not best then break end
+        local startL = lvl
+        local tr = best.tr or 0
+        local n, xp, mins, l2, x2 = stay(best, lvl, xpIn, true)
+        if n == 0 then break end
+        local prev = legs[#legs]
+        if prev and prev.zone == best.zone then
+            prev.to, prev.quests, prev.xp, prev.minutes = l2, prev.quests + n, prev.xp + xp, prev.minutes + mins
+        else
+            legs[#legs + 1] = { zone = best.zone, name = best.s.name, from = startL, to = l2, quests = n, xp = xp, minutes = mins, travel = tr, first = first }
+        end
+        lvl, xpIn = l2, x2
+        cur = best.zone
+        first = false
+        if l2 == startL and n < 3 then break end
+    end
+    return legs
+end
+
+-- the leg list as zone-stat copies so the Zone Guide can show it like any other tab
+function M:RouteList()
+    local legs = self:LevelRoute()
+    local stats = self.stats or {}
+    local out, seen = {}, {}
+    for i, leg in ipairs(legs) do
+        local base = stats[leg.zone]
+        if base then
+            local e = setmetatable({ leg = leg, rank = i, star = false, rlo = leg.from, rhi = leg.to }, { __index = base })
+            if seen[leg.zone] then e.name = base.name .. " (again)" end
+            seen[leg.zone] = true
+            local lv = (leg.from == leg.to) and ("level " .. leg.from) or ("levels " .. leg.from .. " to " .. leg.to)
+            local next = legs[i + 1]
+            e.pros = {
+                string.format("Stay for %s: about %d quests, roughly %d min of questing", lv, leg.quests, math.floor(leg.minutes + 0.5)),
+                string.format("About %s XP from the quests and the kills on the way (an estimate)", M.Short(leg.xp)),
+            }
+            if leg.first then
+                if leg.travel and leg.travel > 0 then e.pros[#e.pros + 1] = "Trip from here: " .. M.MinutesText(leg.travel) end
+            else
+                e.pros[#e.pros + 1] = "Trip from the stop before: " .. M.MinutesText(leg.travel or 0)
+            end
+            e.cons = {}
+            if next then e.cons[1] = "Then: " .. next.name .. " (levels " .. next.from .. " to " .. next.to .. ")" end
+            e.verdictText = string.format("Step %d of %d. %s", i, #legs, next and ("After this, go to " .. next.name .. ".") or "This is as far ahead as the plan looks.")
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
+
+---------------------------------------------------------------------
+-- Quest log clean-up: which logged quests to drop to make room. Class and profession quests, and quests you can hand in, are kept.
+-- A quest scores higher (drop sooner) when its zone is not among the next stops of your Level route, when it is well above your
+-- level, when it is a dungeon (group) quest, or when it is grey. Abandoning loses the progress but the quest can be picked up again.
+---------------------------------------------------------------------
+function M:DropAdvice()
+    local stats = self:Stats()
+    local ix, P = self.index, self.profile
+    if not (stats and ix and P) then return nil end
+    local legs = self:LevelRoute()
+    local next3 = {}
+    for i, leg in ipairs(legs) do if i <= 3 then next3[leg.zone] = i end end
+    local here = self:CurrentZone()
+    local out, keep = {}, 0
+    for zone, st in pairs(stats) do
+        for _, rec in ipairs(ix.byZone[zone] or {}) do
+            local e = st.states[rec.id]
+            if e and e[1] == "log" then
+                local ready = false
+                if C_QuestLog then
+                    local ok, v = pcall(C_QuestLog.ReadyForTurnIn or C_QuestLog.IsComplete, rec.id)
+                    ready = ok and v and true or false
+                end
+                local why, score = {}, 0
+                if st.category == "class" or st.category == "profession" then score = -20
+                elseif ready then score = -20
+                else
+                    if not next3[zone] and zone ~= here then score = score + 3; why[#why + 1] = "not on your next stops (" .. st.name .. ")" end
+                    if rec.lvl >= P.level + 5 then score = score + 2; why[#why + 1] = "level " .. rec.lvl .. ", well above you" end
+                    if st.dungeon then score = score + 2; why[#why + 1] = "dungeon (group) quest" end
+                    if M.Difficulty(rec.lvl, P.level) == "grey" then score = score + 1; why[#why + 1] = "grey, little XP" end
+                end
+                if score > 0 then
+                    out[#out + 1] = { id = rec.id, name = rec.name, lvl = rec.lvl, zone = st.name, score = score, why = table.concat(why, "; ") }
+                else keep = keep + 1 end
+            end
+        end
+    end
+    table.sort(out, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.lvl > b.lvl end)
+    return out, keep
+end
+
 -- Ordered zone list for the chosen filter
 function M:ZoneList(filter)
     local stats = self:Stats()
     if not stats then return {} end
+    if filter == "route" then return self:RouteList(), self.profile end
     local out = {}
     local P = self.profile
     for _, s in ipairs(self.statList) do
@@ -1104,6 +1318,7 @@ function M:Invalidate()
 end
 
 function M:OnEnable()
+    if self.db and not self.db.routeSeen then self.db.routeSeen = true; self.db.listFilter = "route" end   -- the new Level route tab opens first, once
     if not self.db.openMapMigrated then self.db.openMapMigrated = true; self.db.openMap = false end   -- 0.29.1: map opening starts off
     self:RegisterEvent("QUEST_LOG_UPDATE", "OnLogUpdate")
     self:RegisterEvent("QUEST_TURNED_IN", "OnTurnIn")

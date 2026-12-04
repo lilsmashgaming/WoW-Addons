@@ -336,6 +336,16 @@ function M:PaintPanel()
     if self.page and self.page ~= "market" and self.LedgerRefresh then self:LedgerRefresh() end
     local p = self:Prices()
     P.scan:SetLabel(self.scan and self:Progress() or "Scan prices")
+    if P.bar then
+        local fr = self.scan and self:Fraction()
+        if fr then
+            P.bar:SetValue(fr); P.bar.txt:SetText(self:Progress()); P.bar:Show()
+        elseif self.doneAt and GetTime() - self.doneAt < 3 then
+            P.bar:SetValue(1); P.bar.txt:SetText("Scan finished"); P.bar:Show()
+        else
+            P.bar:Hide()
+        end
+    end
     if self.scan then
         P.status:SetText(self:Progress())
     elseif p and p.time and p.time > 0 then
@@ -378,6 +388,24 @@ function M:MakePanel()
     P.bg:SetAllPoints(P)
     P.bg:SetColorTexture(0.06, 0.06, 0.09, 1)
     P:Hide()
+
+    -- progress bar along the bottom edge: shown while a scan runs, full for a moment when it finishes
+    local bar = CreateFrame("StatusBar", nil, P)
+    bar:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 0, 0)
+    bar:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", 0, 0)
+    bar:SetHeight(16)
+    bar:SetFrameLevel(P:GetFrameLevel() + 20)
+    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    bar:SetStatusBarColor(0.91, 0.62, 0.2, 1)
+    bar:SetMinMaxValues(0, 1)
+    bar.bg = bar:CreateTexture(nil, "BACKGROUND")
+    bar.bg:SetAllPoints(bar)
+    bar.bg:SetColorTexture(0.03, 0.03, 0.05, 0.95)
+    bar.txt = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bar.txt:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    bar.txt:SetShadowColor(0, 0, 0, 1); bar.txt:SetShadowOffset(1, -1)
+    bar:Hide()
+    P.bar = bar
 
     -- top strip: title, status, scan
     local head = W.Label(P, "Ledger", "GameFontNormalLarge")

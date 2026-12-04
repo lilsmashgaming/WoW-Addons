@@ -27,6 +27,7 @@ Modules\NpcSheet.lua
 Modules\Talk.lua
 Modules\NextUp.lua
 Modules\PartySync.lua
+Modules\Meter.lua
 Modules\Handy.lua
 Modules\Fishing.lua
 Modules\Auction.lua
@@ -46,6 +47,7 @@ Pulse.lua
 FishingUI.lua
 ProfUI.lua
 PadUI.lua
+Tweaks.lua
 Hub.lua
 PvP.lua
 Debug.lua

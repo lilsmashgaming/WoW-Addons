@@ -31,7 +31,11 @@ function M:BagItems()
     local C = _G.C_Container
     if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo) then return out, { n = 0, ah = 0, net = 0, best = 0, vendor = 0, unpriced = 0, bound = 0 } end
     local cut = self:Cut()
+    -- carried bags 0-4, plus the reagent bag slot (bag 5 on this client) when there is one
     local lastBag = (_G.NUM_BAG_SLOTS or 4)
+    local E = _G.Enum and Enum.BagIndex
+    if E and type(E.ReagentBag) == "number" and E.ReagentBag > lastBag then lastBag = E.ReagentBag end
+    if type(_G.NUM_TOTAL_EQUIPPED_BAG_SLOTS) == "number" and _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS > lastBag then lastBag = _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS end
     for bag = 0, lastBag do
         local okN, slots = pcall(C.GetContainerNumSlots, bag)
         if okN and type(slots) == "number" then
@@ -329,12 +333,18 @@ local mod = CreateFrame("Frame")
 mod:RegisterEvent("MODIFIER_STATE_CHANGED")
 mod:SetScript("OnEvent", function(_, _, key)
     if not (key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL") then return end
-    for _, tip in ipairs({ GameTooltip, _G.GameTooltip }) do          -- ours (ledger rows) and the game's (bag items)
-        if tip and tip:IsShown() then
-            local owner = tip:GetOwner()
-            local onEnter = owner and owner.GetScript and owner:GetScript("OnEnter")
-            if onEnter then pcall(onEnter, owner) elseif tip.RefreshData then pcall(tip.RefreshData, tip) end
-        end
+    -- Ours: run the owner's own OnEnter (an Evertally frame). The game's: never run the owner's OnEnter from here, because that is
+    -- the game's own protected code (action buttons, bag slots) and running it from an addon taints it (the combat cooldown errors).
+    local ours = GameTooltip
+    if ours and ours:IsShown() then
+        local owner = ours:GetOwner()
+        local onEnter = owner and owner.GetScript and owner:GetScript("OnEnter")
+        if onEnter then pcall(onEnter, owner) elseif ours.RefreshData then pcall(ours.RefreshData, ours) end
+    end
+    local game = _G.GameTooltip
+    if game and game ~= ours and game:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
+        local isItem = game.GetItem and select(2, pcall(game.GetItem, game))
+        if isItem and game.RefreshData then pcall(game.RefreshData, game) end     -- only an item tooltip, the one we add lines to
     end
 end)
 

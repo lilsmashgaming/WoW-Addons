@@ -205,6 +205,20 @@ SlashCmdList["EVERTALLY"] = function(msg)
         if what then ns:Print("Type /reload to apply. /et safe <name> flips one, /et safe all turns every one off, /et safe none puts them back.") end
     elseif cmd == "party" or cmd == "sync" then
         if ns.PartySync then ns.PartySync:Toggle() end
+    elseif cmd == "drop" or cmd == "cleanup" then
+        local Z = ns.Zones
+        local list, keep = Z and Z.DropAdvice and Z:DropAdvice()
+        if not list then ns:Print("Quest data is not ready yet.") return end
+        if #list == 0 then ns:Print(("Nothing to drop: all %d quests in your log are class, hand-in, or on your next stops."):format(keep or 0)) return end
+        ns:Print(("Drop these first to make room (%d to keep: class, profession, hand-ins and your next stops):"):format(keep or 0))
+        for i, q in ipairs(list) do
+            if i > 12 then break end
+            print(("  %d. [%d] %s - %s"):format(i, q.lvl, q.name, q.why))
+        end
+    elseif cmd == "tweaks" or cmd == "cvar" then
+        if ns.Hub then ns.Hub:Open("tweaks") end
+    elseif cmd == "meter" or cmd == "dmg" or cmd == "damage" then
+        if ns.Meter then ns.Meter:Toggle() end
     elseif cmd == "talk" then
         ns.Talk:Command(arg)
     elseif cmd == "next" or cmd == "nextup" or cmd == "tracker" or cmd == "up" then

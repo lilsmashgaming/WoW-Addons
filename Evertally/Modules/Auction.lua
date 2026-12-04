@@ -13,7 +13,7 @@ local M = ns:NewModule("auction", "Ledger", {
     short = "Ledger",
     alias = { "auction", "auctions", "ah", "prices" },
     noSession = true,
-    defaults = { tooltip = true, tooltipTrend = true, tipAuction = "always", tipCraft = "ctrl", tipHold = "ctrl", tipVendorPrice = "always", tipDE = "ctrl", tipSelling = "always", tipVendors = "off", historyDays = 60, scanRemind = 3 },
+    defaults = { tooltip = true, tooltipTrend = true, tipAuction = "always", tipCraft = "ctrl", tipHold = "ctrl", tipVendorPrice = "always", tipDE = "ctrl", tipSelling = "always", tipVendors = "off", historyDays = 60, scanRemind = 3, scanSound = true },
     options = {
         { type = "check", key = "tooltip", label = "Show auction prices in item tooltips" },
         { type = "check", key = "tooltipTrend", label = "Show the price change next to the auction price" },
@@ -24,6 +24,7 @@ local M = ns:NewModule("auction", "Ledger", {
         { type = "cycle", key = "tipDE", label = "Disenchanting value (green armor and weapons)", choices = { { "always", "Always" }, { "ctrl", "Hold Ctrl" }, { "off", "Never" } } },
         { type = "cycle", key = "tipSelling", label = "How fast it has been selling", choices = { { "always", "Always" }, { "ctrl", "Hold Ctrl" }, { "off", "Never" } } },
         { type = "cycle", key = "tipVendors", label = "Which vendors sell it", choices = { { "always", "Always" }, { "ctrl", "Hold Ctrl" }, { "off", "Never" } } },
+        { type = "check", key = "scanSound", label = "Play a sound when a price scan finishes" },
         { type = "slider", key = "scanRemind", label = "Remind me to scan when the last scan is older than (hours, 0 = never)", min = 0, max = 48, step = 1 },
         { type = "slider", key = "historyDays", label = "Days of price history to keep", min = 7, max = 180, step = 1 },
     },
@@ -321,6 +322,27 @@ function M:Progress()
     return ("Reading %s items"):format(F and F.Int and F.Int(sc.count or 0) or tostring(sc.count or 0))
 end
 
+-- 0..1 for the progress bar under the Ledger panel
+function M:Fraction()
+    local sc = self.scan
+    if not sc then return nil end
+    if sc.mode == "full" then
+        if sc.phase == "read" and sc.n and sc.n > 0 then return 0.3 + 0.7 * min(1, (sc.i or 0) / sc.n) end
+        return 0.3 * min(1, (sc.waited or (GetTime() - (sc.started or GetTime()))) / 15)
+    end
+    local c = sc.count or 0
+    return 0.95 * c / (c + 1500)
+end
+
+-- called when a scan has saved: a short tone, and the bar shows full for a moment
+function M:ScanDone()
+    self.doneAt = GetTime()
+    if self.db and self.db.scanSound ~= false and PlaySound then
+        pcall(PlaySound, (SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960, "Master")
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(3, function() if self.PaintPanel then self:PaintPanel() end end) end
+end
+
 local function addSample(sc, t) if #sc.samples < 6 then sc.samples[#sc.samples + 1] = t end end
 
 -- called once per frame while a scan is running
@@ -519,6 +541,7 @@ function M:Finish()
     self.scan = nil
     self:StopTicker()
     chat(("Saved prices for %s items (%s auctions with a buyout)%s."):format(F and F.Int and F.Int(n) or n, F and F.Int and F.Int(sc.rows) or sc.rows, kept > 0 and (", plus " .. kept .. " older prices kept for items it did not show") or ""))
+    self:ScanDone()
     self:PaintButton()
 end
 
@@ -627,6 +650,7 @@ function M:FinishBrowse()
     self.scan = nil
     self:StopTicker()
     chat(("Saved lowest prices for %s items."):format(F and F.Int and F.Int(n) or n))
+    self:ScanDone()
     self:PaintButton()
 end
 

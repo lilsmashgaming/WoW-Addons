@@ -33,10 +33,11 @@ local LIST_Y = WHY_Y + WHY_H + 8     -- quest list / travel panel
 local FOOT = 40                      -- room for the footer line
 
 local TABS = {
-    { "fit", "Best for me" }, { "almost", "Nearly done" }, { "progress", "In progress" },
+    { "route", "Level route" }, { "fit", "Best for me" }, { "almost", "Nearly done" }, { "progress", "In progress" },
     { "all", "All zones" }, { "dungeons", "Dungeons" }, { "class", "Class & Prof." },
 }
 local TAB_HELP = {
+    route = "Where to level, in order, like an online guide: this many levels here, then the next zone. Built from the quests you can still do. XP is an estimate.",
     fit = "Ranked by quests you can do now + quests already in your log, minus travel time. Top pick first.",
     almost = "Zones that are 50% or more done, fewest quests left first.",
     progress = "Zones you have started but not finished.",
@@ -179,7 +180,10 @@ local function renderZone(row, item)
     row.pct:SetText(string.format("|cffd8d0b8%d%%|r", floor(s.pct * 100 + 0.5)))
     local filter = Z.db.listFilter
     local right
-    if filter == "fit" then
+    if filter == "route" and s.leg then
+        local l = s.leg
+        right = string.format("|cffffd100%s|r", (l.from == l.to) and ("Lv " .. l.from) or ("Lv " .. l.from .. "-" .. l.to))
+    elseif filter == "fit" then
         local tr = s.travel
         if not tr then right = ""
         elseif tr.kind == "here" then right = "|cff73ccffYou are here|r"
@@ -197,7 +201,12 @@ local function renderZone(row, item)
     row.right:ClearAllPoints()
     row.right:SetPoint("TOPRIGHT", row, "TOPRIGHT", -6, -6)
     local bits = {}
-    if (s.ready or 0) > 0 then bits[#bits + 1] = string.format("%s%d ready|r", hex(COLORS.yellow), s.ready) end
+    if filter == "route" and s.leg then
+        local l = s.leg
+        bits[#bits + 1] = string.format("|cffffd100%d quests|r", l.quests)
+        bits[#bits + 1] = string.format("|cff7fe08aabout %d min|r", floor(l.minutes + 0.5))
+        if l.travel and l.travel >= 1 then bits[#bits + 1] = string.format("|cffb0b0b0%d min trip|r", floor(l.travel + 0.5)) end
+    elseif (s.ready or 0) > 0 then bits[#bits + 1] = string.format("%s%d ready|r", hex(COLORS.yellow), s.ready) end
     if (s.log or 0) > 0 then bits[#bits + 1] = string.format("|cff7fe08a%d in your log|r", s.log) end
     if #bits == 0 then bits[1] = "|cff8a8a8anothing for your level yet|r" end
     row.sub:SetText(table.concat(bits, "  |cff666666-|r  "))
@@ -1164,7 +1173,7 @@ function UI:RefreshQuests(keepOffset)
             self.why.pros:SetText(lines(s.pros, "+", "|cff7fe08a"))
             self.why.cons:SetText(lines(s.cons, "-", "|cffff7a70"))
         end
-        self.why.verdict:SetText(Z:Verdict(s))
+        self.why.verdict:SetText(s.verdictText or Z:Verdict(s))
     end
     self.mapGroups = groups
     if self.travel and self.travelZone ~= self.zone then self.travel:Hide() end

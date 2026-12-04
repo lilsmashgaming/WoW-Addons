@@ -882,6 +882,10 @@ function M:PaintEntries(show)
         if e.kind == "option" then
             b.icon:SetTexture(M.OptionTexture(e)); b.icon:SetTexCoord(0, 1, 0, 1)
             if b.icon:GetTexture() == nil then Art.SetIcon(b.icon, "dot") end
+        elseif e.kind == "active" and not e.complete then
+            -- a quest you hold but cannot hand in yet: the game's own grey question mark, as Blizzard's window shows it
+            b.icon:SetTexture("Interface\\GossipFrame\\IncompleteQuestIcon"); b.icon:SetTexCoord(0, 1, 0, 1)
+            if b.icon:GetTexture() == nil then Art.SetIcon(b.icon, icon) end
         else
             Art.SetIcon(b.icon, icon)
         end
