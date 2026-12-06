@@ -146,6 +146,9 @@ SlashCmdList["EVERTALLY"] = function(msg)
         ns:Print(n > 0 and "Reset. /et undo brings it back." or "Nothing to reset.")
     elseif cmd == "undo" then
         ns:Print(ns:Undo() and "Restored the last reset." or "Nothing to undo.")
+    elseif cmd == "route" or cmd == "level" or cmd == "where" then
+        ns.Zones.db.listFilter = "route"
+        if ns.Zones.UI then ns.Zones.UI.zone = nil; if ns.Zones.UI.frame and ns.Zones.UI.frame:IsShown() then ns.Zones.UI:Refresh() else ns.Zones.UI:Toggle() end end
     elseif cmd == "zones" or cmd == "zone" or cmd == "quests" or cmd == "quest" or cmd == "compass" then
         ns.Zones.UI:Toggle()
     elseif cmd == "pin" or cmd == "pins" or cmd == "handy" or cmd == "waymarks" or cmd == "waymark" then
@@ -205,16 +208,12 @@ SlashCmdList["EVERTALLY"] = function(msg)
         if what then ns:Print("Type /reload to apply. /et safe <name> flips one, /et safe all turns every one off, /et safe none puts them back.") end
     elseif cmd == "party" or cmd == "sync" then
         if ns.PartySync then ns.PartySync:Toggle() end
-    elseif cmd == "drop" or cmd == "cleanup" then
-        local Z = ns.Zones
-        local list, keep = Z and Z.DropAdvice and Z:DropAdvice()
-        if not list then ns:Print("Quest data is not ready yet.") return end
-        if #list == 0 then ns:Print(("Nothing to drop: all %d quests in your log are class, hand-in, or on your next stops."):format(keep or 0)) return end
-        ns:Print(("Drop these first to make room (%d to keep: class, profession, hand-ins and your next stops):"):format(keep or 0))
-        for i, q in ipairs(list) do
-            if i > 12 then break end
-            print(("  %d. [%d] %s - %s"):format(i, q.lvl, q.name, q.why))
-        end
+    elseif cmd == "drop" or cmd == "cleanup" or cmd == "log" then
+        if ns.Hub then ns.Hub:Open("cleanup") end
+    elseif cmd == "volume" or cmd == "mixer" or cmd == "sound" then
+        if ns.Mixer then ns.Mixer.Toggle() end
+    elseif cmd == "scansound" then
+        if ns.Auction and ns.Auction.ScanSound then ns.Auction:ScanSound() end
     elseif cmd == "tweaks" or cmd == "cvar" then
         if ns.Hub then ns.Hub:Open("tweaks") end
     elseif cmd == "meter" or cmd == "dmg" or cmd == "damage" then

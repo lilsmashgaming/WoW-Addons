@@ -37,7 +37,7 @@ local TABS = {
     { "all", "All zones" }, { "dungeons", "Dungeons" }, { "class", "Class & Prof." },
 }
 local TAB_HELP = {
-    route = "Where to level, in order, like an online guide: this many levels here, then the next zone. Built from the quests you can still do. XP is an estimate.",
+    route = "The classic levelling route, in order, like an online guide. The crowned stop is where to go now; grey stops are done. Counts are the quests that zone still has for you.",
     fit = "Ranked by quests you can do now + quests already in your log, minus travel time. Top pick first.",
     almost = "Zones that are 50% or more done, fewest quests left first.",
     progress = "Zones you have started but not finished.",
@@ -176,13 +176,19 @@ local function renderZone(row, item)
         row.sub:SetPoint("RIGHT", row, "RIGHT", -6, 0)
     end
     local tier = s.tier and s.tier > 0 and Z.TIERS[s.tier]
+    local isRoute = (Z.db.listFilter == "route") and s.leg
+    row.mb:SetShown(not isRoute); row.pct:SetShown(not isRoute)
+    row.sub:ClearAllPoints()
+    row.sub:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 60, isRoute and 7 or 17)
+    row.sub:SetPoint("RIGHT", row, "RIGHT", -6, 0)
     row.mb:Set(s.pct, tier and tier[3] or { 0.30, 0.72, 0.36 })
     row.pct:SetText(string.format("|cffd8d0b8%d%%|r", floor(s.pct * 100 + 0.5)))
     local filter = Z.db.listFilter
     local right
     if filter == "route" and s.leg then
         local l = s.leg
-        right = string.format("|cffffd100%s|r", (l.from == l.to) and ("Lv " .. l.from) or ("Lv " .. l.from .. "-" .. l.to))
+        if l.now and l.travel then right = (l.travel < 0.5) and "|cff73ccffYou are here|r" or string.format("|cffffd100~%d min|r", floor(l.travel + 0.5))
+        else right = "" end
     elseif filter == "fit" then
         local tr = s.travel
         if not tr then right = ""
@@ -203,9 +209,12 @@ local function renderZone(row, item)
     local bits = {}
     if filter == "route" and s.leg then
         local l = s.leg
-        bits[#bits + 1] = string.format("|cffffd100%d quests|r", l.quests)
-        bits[#bits + 1] = string.format("|cff7fe08aabout %d min|r", floor(l.minutes + 0.5))
-        if l.travel and l.travel >= 1 then bits[#bits + 1] = string.format("|cffb0b0b0%d min trip|r", floor(l.travel + 0.5)) end
+        if l.empty then bits[#bits + 1] = "|cff8a8a8adone - skip|r"
+        else
+            if l.ready > 0 then bits[#bits + 1] = string.format("%s%d to pick up|r", hex(COLORS.yellow), l.ready) end
+            if l.log > 0 then bits[#bits + 1] = string.format("|cff7fe08a%d in your log|r", l.log) end
+        end
+        if l.note then bits[#bits + 1] = "|cff9a9aa5" .. l.note .. "|r" end
     elseif (s.ready or 0) > 0 then bits[#bits + 1] = string.format("%s%d ready|r", hex(COLORS.yellow), s.ready) end
     if (s.log or 0) > 0 then bits[#bits + 1] = string.format("|cff7fe08a%d in your log|r", s.log) end
     if #bits == 0 then bits[1] = "|cff8a8a8anothing for your level yet|r" end
@@ -225,7 +234,13 @@ local function renderZone(row, item)
     row.chipText:SetText(string.format("%d-%d", lo, hi))
     row.chipText:SetTextColor(1, 1, 1)
     local name = s.name
-    if s.rank == 1 then name = Art.icon("crown", 14) .. " " .. name
+    if filter == "route" and s.leg then
+        name = (s.leg.now and (Art.icon("crown", 14) .. " |cffffd24a" .. name .. "|r  |cff7fe08aGO HERE NOW|r")) or (s.leg.empty and ("|cff6a6a70" .. name .. "|r")) or name
+        if s.tier and s.tier > 0 then name = name .. " " .. Art.tier(s.tier, 14) end
+        row.left:SetText(name)
+        row.left:SetTextColor(1, 1, 1)
+        return
+    elseif s.rank == 1 then name = Art.icon("crown", 14) .. " " .. name
     elseif s.rank then name = string.format("|cff9a9a9a%d.|r %s", s.rank, name) end
     if s.tier and s.tier > 0 then name = name .. " " .. Art.tier(s.tier, 14) end
     if s.enemy then name = name .. " |cff886666(other faction)|r" end
@@ -634,7 +649,7 @@ function UI:UpdateSmart()
     local b = self.smartBtn
     if not b then return end
     local on = ns.NextUp and ns.NextUp.IsActive and ns.NextUp:IsActive()
-    if b.SetLabel then b:SetLabel(on and "Smart questing: on" or "Smart questing: off") end
+    if b.SetLabel then b:SetLabel(on and "Quest Compass: on" or "Quest Compass: off") end
     if b.SetActive then b:SetActive(on and true or false) end
 end
 
@@ -931,7 +946,7 @@ function UI:Create()
     self.status:SetTextColor(0.55, 0.55, 0.6)
 
     -- smart questing (Quest Compass) is off until you ask for it; this is where it is advertised
-    self.smartBtn = W.Button(f, "Smart questing: off", 160, function()
+    self.smartBtn = W.Button(f, "Quest Compass: off", 160, function()
         if ns.NextUp then ns.NextUp:SetActive(not ns.NextUp:IsActive()); UI:UpdateSmart() end
     end)
     self.smartBtn:SetHeight(22)
@@ -1051,8 +1066,8 @@ function UI:Refresh(keepOffset)
     self.tabHelp:SetText(TAB_HELP[Z.db.listFilter] or "")
     if self.zoneHead then
         local flt = Z.db.listFilter
-        self.zoneHead.right:SetText(flt == "fit" and "Trip" or (flt == "almost" and "Left" or "Done"))
-        self.zoneHead.what:SetText("|cff8a8a8a(ready - in log)|r")
+        self.zoneHead.right:SetText((flt == "fit" or flt == "route") and "Trip" or (flt == "almost" and "Left" or "Done"))
+        self.zoneHead.what:SetText(flt == "route" and "|cff8a8a8a(in route order)|r" or "|cff8a8a8a(ready - in log)|r")
     end
     self.sortBtn:SetLabel(labelFor(SORTS, Z.db.sort))
     self.futureBtn:SetLabel(Z.db.showFuture and "Showing later quests" or "Hiding later quests")

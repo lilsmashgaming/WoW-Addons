@@ -98,10 +98,7 @@ function M:MakePages(P)
     P.tabs.crafting:SetTip("Crafting", "Profit per craft for the recipes YOUR character has learned. Open each profession window once so Ledger can read them.")
     P.tabs.sales:SetTip("Sales", "What you sold, from auction mail and vendors, and what each item earned.")
     P.tabs.learned:SetTip("Learned", "How much data Ledger has and what it still needs. Every scan, sale, vendor visit and profession window makes it smarter.")
-    -- status line moves to the bottom so the tabs fit
-    P.status:ClearAllPoints()
-    P.status:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 12, 5)
-    P.status:SetTextColor(0.55, 0.55, 0.6)
+    -- (the status text lives in the scan strip at the bottom now)
 
     local function newPage(id)
         local f = CreateFrame("Frame", nil, P)
@@ -169,7 +166,7 @@ function M:MakePages(P)
     c.rids = {}
     c.hint = text(c, W, 12, -432, 750, { 0.6, 0.6, 0.66 })
     c.hint:ClearAllPoints()
-    c.hint:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 12, 22)
+    c.hint:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 12, 50)
     for i = 1, #c.grid.rows do
         local b = CreateFrame("Button", nil, c)
         b:SetPoint("TOPLEFT", c, "TOPLEFT", 8, -112 - (i - 1) * 18 + 2)

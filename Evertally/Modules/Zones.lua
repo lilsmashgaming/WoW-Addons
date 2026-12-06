@@ -946,31 +946,154 @@ function M:LevelRoute()
     return legs
 end
 
+
+---------------------------------------------------------------------
+-- Guide route: the classic zone order that levelling guides use, by faction. Each leg is { from, to, zone name, note }.
+-- "start" means your race's starting zone. The Level route tab shows the legs from your level on, with how many quests
+-- each zone still has for you; a leg whose zone has nothing left for you is marked and skipped by "where next".
+---------------------------------------------------------------------
+M.GUIDE = {
+    Horde = {
+        { 1, 6, "start" }, { 6, 12, "start2" }, { 10, 14, "Silverpine Forest", "Undead only", race = "Scourge" },
+        { 12, 20, "The Barrens" }, { 20, 23, "Stonetalon Mountains" }, { 23, 25, "The Barrens", "Finish the Barrens' later quests" },
+        { 25, 27, "Ashenvale" }, { 27, 30, "Thousand Needles" }, { 29, 31, "Hillsbrad Foothills" },
+        { 31, 33, "Arathi Highlands" }, { 33, 35, "Desolace" }, { 35, 37, "Stranglethorn Vale", "Base at Grom'gol" },
+        { 37, 38, "Dustwallow Marsh" }, { 38, 39, "Arathi Highlands", "Second visit: Hammerfall's later quests" },
+        { 39, 40, "Badlands" }, { 40, 41, "Swamp of Sorrows" },
+        { 41, 43, "Stranglethorn Vale", "Second visit: the later Booty Bay and Grom'gol quests" },
+        { 43, 44, "Tanaris" }, { 44, 46, "Feralas", "Camp Mojache" }, { 46, 48, "The Hinterlands", "Revantusk Village" },
+        { 48, 49, "Tanaris", "Second visit" }, { 49, 50, "Azshara" }, { 50, 52, "Un'Goro Crater" },
+        { 52, 54, "Felwood" }, { 54, 55, "Burning Steppes" }, { 55, 56, "Winterspring" },
+        { 56, 57, "Western Plaguelands" }, { 57, 58, "Eastern Plaguelands" }, { 58, 59, "Silithus" },
+        { 59, 60, "Winterspring", "Finish Winterspring" },
+    },
+    Alliance = {
+        { 1, 6, "start" }, { 6, 12, "start2" }, { 12, 15, "Westfall" }, { 12, 15, "Darkshore" },
+        { 15, 18, "Loch Modan" }, { 18, 21, "Redridge Mountains" }, { 21, 24, "Duskwood" }, { 24, 26, "Ashenvale" },
+        { 26, 28, "Wetlands" }, { 28, 30, "Hillsbrad Foothills" }, { 30, 32, "Arathi Highlands" },
+        { 32, 34, "Stranglethorn Vale" }, { 34, 36, "Desolace" }, { 36, 38, "Dustwallow Marsh" },
+        { 38, 40, "Stranglethorn Vale", "Second visit" }, { 38, 40, "Arathi Highlands", "Second visit: Refuge Pointe's later quests" }, { 40, 42, "Badlands" }, { 42, 44, "Swamp of Sorrows" },
+        { 43, 45, "Tanaris" }, { 44, 46, "Feralas", "Feathermoon Stronghold" }, { 46, 48, "The Hinterlands" },
+        { 48, 49, "Searing Gorge" }, { 49, 50, "Azshara" }, { 50, 52, "Un'Goro Crater" }, { 52, 54, "Felwood" },
+        { 54, 55, "Burning Steppes" }, { 55, 56, "Winterspring" }, { 56, 57, "Western Plaguelands" },
+        { 57, 58, "Eastern Plaguelands" }, { 58, 59, "Silithus" }, { 59, 60, "Winterspring", "Finish Winterspring" },
+    },
+}
+local START = { Orc = { "Durotar" }, Troll = { "Durotar" }, Tauren = { "Mulgore" }, Scourge = { "Tirisfal Glades" },
+    Human = { "Elwynn Forest" }, Dwarf = { "Dun Morogh" }, Gnome = { "Dun Morogh" }, NightElf = { "Teldrassil" } }
+
+local function normName(n) return (tostring(n or ""):lower():gsub("^the ", ""):gsub("[^%a]", "")) end
+
+function M:ZoneByName(name)
+    local stats = self.stats or {}
+    self.nameIndex = self.nameIndex or {}
+    if self.nameIndexAt ~= self.computedAt then
+        self.nameIndex, self.nameIndexAt = {}, self.computedAt
+        for zone, st in pairs(stats) do
+            if not st.category and not st.dungeon then self.nameIndex[normName(st.name)] = zone end
+        end
+    end
+    return self.nameIndex[normName(name)]
+end
+
+-- quests in a zone that suit a level window: ready (available or unlocking soon) and already in your log
+local function legQuests(self, zone, from, to)
+    local st = self.stats and self.stats[zone]
+    local ix = self.index
+    if not (st and ix) then return 0, 0, 0 end
+    local ready, log, xp = 0, 0, 0
+    local NU = ns.NextUp
+    for _, rec in ipairs(ix.byZone[zone] or {}) do
+        local e = st.states[rec.id]
+        local state, why = e and e[1], e and e[2]
+        local okLvl = rec.lvl >= from - 3 and rec.lvl <= to + 3
+        if okLvl and not (self.char.skipped and self.char.skipped[rec.id]) then
+            if state == "log" then log = log + 1
+            elseif state == "available" or (state == "locked" and type(why) == "string" and (why:find("^needs level") or why:find("^after:"))) then
+                ready = ready + 1
+            end
+            if (state == "log" or state == "available") and NU and NU.EstXP then
+                local ok, v = pcall(NU.EstXP, NU, rec, math.max(from, (self.profile and self.profile.level) or from))
+                if ok and type(v) == "number" then xp = xp + v end
+            end
+        end
+    end
+    return ready, log, xp
+end
+
+function M:GuideRoute()
+    local stats = self:Stats()
+    local P = self.profile
+    if not (stats and P) then return {} end
+    local fac = (UnitFactionGroup and UnitFactionGroup("player")) or P.faction or "Horde"
+    local race = (UnitRace and select(2, UnitRace("player"))) or ""
+    local list = M.GUIDE[fac] or M.GUIDE.Horde
+    local legs = {}
+    local here = self:CurrentZone()
+    for _, g in ipairs(list) do
+        local from, to, name, note = g[1], g[2], g[3], g[4]
+        if not g.race or g.race == race then
+            if name == "start" or name == "start2" then name = (START[race] or { "Durotar" })[1] end
+            if to > P.level or (to == P.level and from == P.level) then
+                local zone = self:ZoneByName(name)
+                if zone then
+                    local ready, log, xp = legQuests(self, zone, from, to)
+                    local leg = { zone = zone, name = stats[zone].name, from = from, to = to, note = note, quests = ready + log,
+                        ready = ready, log = log, xp = xp, minutes = (ready + log) * 6, guide = true }
+                    leg.empty = (ready + log) == 0
+                    leg.current = (from <= P.level and P.level < to) or (P.level < from and not legs[1])
+                    legs[#legs + 1] = leg
+                end
+            end
+        end
+    end
+    -- first leg with quests left is where you should be now
+    local nowLeg
+    for _, l in ipairs(legs) do if not l.empty then nowLeg = l; break end end
+    for _, l in ipairs(legs) do l.now = (l == nowLeg) end
+    if nowLeg then
+        local tr = (nowLeg.zone == here) and { min = 0, kind = "here" } or self:TravelEstimate(nowLeg.zone)
+        nowLeg.travel = tr and tr.min
+        nowLeg.first = true
+    end
+    return legs, nowLeg
+end
+
+-- the zone the guide wants you in right now (nil when it has nothing)
+function M:GuideNext()
+    self:Stats()
+    local key = tostring(self.computedAt) .. ":" .. tostring(self.profile and self.profile.level)
+    if self.guideKey == key and self.guideLegs then return self.guideNow, self.guideLegs end
+    local ok, legs, nowLeg = pcall(self.GuideRoute, self)
+    if ok then self.guideKey, self.guideLegs, self.guideNow = key, legs, nowLeg; return nowLeg, legs end
+end
+
 -- the leg list as zone-stat copies so the Zone Guide can show it like any other tab
 function M:RouteList()
-    local legs = self:LevelRoute()
+    local legs = self:GuideRoute()
     local stats = self.stats or {}
     local out, seen = {}, {}
     for i, leg in ipairs(legs) do
         local base = stats[leg.zone]
         if base then
-            local e = setmetatable({ leg = leg, rank = i, star = false, rlo = leg.from, rhi = leg.to }, { __index = base })
+            local e = setmetatable({ leg = leg, rank = i, star = leg.now, rlo = leg.from, rhi = leg.to }, { __index = base })
             if seen[leg.zone] then e.name = base.name .. " (again)" end
             seen[leg.zone] = true
             local lv = (leg.from == leg.to) and ("level " .. leg.from) or ("levels " .. leg.from .. " to " .. leg.to)
-            local next = legs[i + 1]
-            e.pros = {
-                string.format("Stay for %s: about %d quests, roughly %d min of questing", lv, leg.quests, math.floor(leg.minutes + 0.5)),
-                string.format("About %s XP from the quests and the kills on the way (an estimate)", M.Short(leg.xp)),
-            }
-            if leg.first then
-                if leg.travel and leg.travel > 0 then e.pros[#e.pros + 1] = "Trip from here: " .. M.MinutesText(leg.travel) end
+            local nxt
+            for j = i + 1, #legs do if not legs[j].empty then nxt = legs[j]; break end end
+            e.pros, e.cons = {}, {}
+            if leg.empty then
+                e.cons[1] = "Nothing left here for " .. lv .. ": you have done it, or its quests are gone. Skip it."
             else
-                e.pros[#e.pros + 1] = "Trip from the stop before: " .. M.MinutesText(leg.travel or 0)
+                e.pros[1] = string.format("The guide's stop for %s: %d quest%s for you here (%d to pick up, %d in your log)", lv, leg.quests, leg.quests == 1 and "" or "s", leg.ready, leg.log)
+                if leg.xp > 0 then e.pros[#e.pros + 1] = string.format("About %s XP from these quests (an estimate, kills not counted)", M.Short(leg.xp)) end
+                if leg.travel and leg.travel > 0 then e.pros[#e.pros + 1] = "Trip from here: " .. M.MinutesText(leg.travel) end
             end
-            e.cons = {}
-            if next then e.cons[1] = "Then: " .. next.name .. " (levels " .. next.from .. " to " .. next.to .. ")" end
-            e.verdictText = string.format("Step %d of %d. %s", i, #legs, next and ("After this, go to " .. next.name .. ".") or "This is as far ahead as the plan looks.")
+            if leg.note then e.pros[#e.pros + 1] = leg.note end
+            if nxt then e.cons[#e.cons + 1] = "Then: " .. nxt.name .. " (" .. nxt.from .. "-" .. nxt.to .. ")" end
+            e.verdictText = leg.now and ("Go here now. " .. (nxt and ("After this: " .. nxt.name .. ".") or "")) or
+                (leg.empty and "Already done: skip this stop." or ("Step " .. i .. " of the route."))
             out[#out + 1] = e
         end
     end
@@ -987,11 +1110,22 @@ function M:DropAdvice()
     local stats = self:Stats()
     local ix, P = self.index, self.profile
     if not (stats and ix and P) then return nil end
-    local legs = self:LevelRoute()
-    local next3 = {}
-    for i, leg in ipairs(legs) do if i <= 3 then next3[leg.zone] = i end end
+    local legs = self:GuideRoute()
     local here = self:CurrentZone()
-    local out, keep = {}, 0
+    -- the route stop (if any) where a quest of this zone and level gets done
+    local function routeLeg(zone, lvl)
+        for _, leg in ipairs(legs) do
+            if leg.zone == zone and lvl >= leg.from - 3 and lvl <= leg.to + 4 then return leg end
+        end
+    end
+    -- every zone on the route, earlier stops included (quests left over there are fine while they still give good XP)
+    local routeZone = {}
+    local fac = (UnitFactionGroup and UnitFactionGroup("player")) or "Horde"
+    for _, g in ipairs(M.GUIDE[fac] or M.GUIDE.Horde) do
+        local z = g[3] ~= "start" and g[3] ~= "start2" and self:ZoneByName(g[3])
+        if z then routeZone[z] = true end
+    end
+    local out, keep, kept = {}, 0, {}
     for zone, st in pairs(stats) do
         for _, rec in ipairs(ix.byZone[zone] or {}) do
             local e = st.states[rec.id]
@@ -1001,23 +1135,44 @@ function M:DropAdvice()
                     local ok, v = pcall(C_QuestLog.ReadyForTurnIn or C_QuestLog.IsComplete, rec.id)
                     ready = ok and v and true or false
                 end
-                local why, score = {}, 0
-                if st.category == "class" or st.category == "profession" then score = -20
-                elseif ready then score = -20
+                local why, score, keepWhy = {}, 0, nil
+                local diff = M.Difficulty(rec.lvl, P.level)
+                local leg = (not st.dungeon) and routeLeg(zone, rec.lvl)
+                if st.category == "class" or st.category == "profession" then
+                    score = -20; keepWhy = (st.category == "class") and "class quest" or "profession quest"
+                elseif ready then
+                    score = -20; keepWhy = "ready to hand in"
+                elseif st.dungeon then
+                    -- a dungeon quest is worth keeping while the dungeon suits your level
+                    if rec.lvl >= P.level + 6 then score = score + 3; why[#why + 1] = "dungeon quest, level " .. rec.lvl .. " (too high for a while)"
+                    elseif diff == "grey" then score = score + 3; why[#why + 1] = "dungeon quest gone grey"
+                    else score = 1; why[#why + 1] = "dungeon quest: keep it if you plan a group run" end
                 else
-                    if not next3[zone] and zone ~= here then score = score + 3; why[#why + 1] = "not on your next stops (" .. st.name .. ")" end
-                    if rec.lvl >= P.level + 5 then score = score + 2; why[#why + 1] = "level " .. rec.lvl .. ", well above you" end
-                    if st.dungeon then score = score + 2; why[#why + 1] = "dungeon (group) quest" end
-                    if M.Difficulty(rec.lvl, P.level) == "grey" then score = score + 1; why[#why + 1] = "grey, little XP" end
+                    if leg then
+                        keepWhy = ("on your route: %s, levels %d-%d"):format(leg.name, leg.from, leg.to)
+                        if rec.lvl >= P.level + 6 then score = 1; why[#why + 1] = keepWhy .. ", but level " .. rec.lvl .. " is a while off" end
+                    elseif routeZone[zone] and diff ~= "grey" and rec.lvl <= P.level + 3 then
+                        keepWhy = ("worth finishing: %s, still good XP"):format(st.name)
+                    elseif zone == here and diff ~= "grey" then
+                        keepWhy = "you are in this zone"
+                    else
+                        score = score + 3; why[#why + 1] = st.name .. " is not on your route at this level"
+                        if rec.lvl >= P.level + 5 then score = score + 1; why[#why + 1] = "level " .. rec.lvl .. ", well above you" end
+                    end
+                    if diff == "grey" then score = score + 2; why[#why + 1] = "grey, little XP" end
                 end
                 if score > 0 then
-                    out[#out + 1] = { id = rec.id, name = rec.name, lvl = rec.lvl, zone = st.name, score = score, why = table.concat(why, "; ") }
-                else keep = keep + 1 end
+                    out[#out + 1] = { id = rec.id, name = rec.name, lvl = rec.lvl, zone = st.name, score = score, why = table.concat(why, "; "), strong = score >= 3 }
+                else
+                    keep = keep + 1
+                    kept[#kept + 1] = { id = rec.id, name = rec.name, lvl = rec.lvl, zone = st.name, why = keepWhy or "worth doing" }
+                end
             end
         end
     end
     table.sort(out, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.lvl > b.lvl end)
-    return out, keep
+    table.sort(kept, function(a, b) return a.lvl < b.lvl end)
+    return out, keep, kept
 end
 
 -- Ordered zone list for the chosen filter

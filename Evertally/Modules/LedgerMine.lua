@@ -294,7 +294,7 @@ function M:BuildMinePage(page, helpers)
     page.total = text(page, W, 12, -462, 750, { 0.9, 0.85, 0.6 })
     page.total:SetHeight(40)
     page.foot:ClearAllPoints()
-    page.foot:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 12, 22)
+    page.foot:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 12, 50)
 end
 
 function M:Say(msg)

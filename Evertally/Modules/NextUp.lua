@@ -27,6 +27,9 @@ local M = ns:NewModule("nextup", "Quest Compass", {
         locked = false,
         scale = 1,
         runwayGuard = true,       -- keep worthwhile quests visible when XP is running thin
+        simple = true,            -- clean list: no pace slider, no XP bar, only this zone's tasks, other zones summed up
+        steady = true,            -- keep the list order until you accept/hand in a quest, level or change zone
+        followGuide = true,       -- "where next" follows the Level route
         mountGoal = 100,          -- gold for the level-40 riding skill + first mount (0 = no mount fund line)
         skip = {},                -- reminders you dismissed
         trainedLevel = 1,         -- level at your last trainer visit
@@ -44,6 +47,9 @@ local M = ns:NewModule("nextup", "Quest Compass", {
         { type = "check", key = "showHidden", label = "Show quests I hid" },
         { type = "slider", key = "scale", label = "Size (or drag the corner grip)", min = 0.7, max = 1.8, step = 0.05 },
         { type = "check", key = "locked", label = "Lock position (drag the title to move it)" },
+        { type = "check", key = "simple", label = "Simple list (only this zone's tasks; hides the pace slider and XP bar)" },
+        { type = "check", key = "steady", label = "Keep the list order steady (only reorder when I accept or hand in a quest, level up or change zone)" },
+        { type = "check", key = "followGuide", label = "Where to go next follows the Level route (the classic guide order)" },
         { type = "check", key = "runwayGuard", label = "Keep worthwhile quests listed when XP runs thin" },
     },
 })
@@ -51,7 +57,7 @@ ns.NextUp = M
 
 local GOLD = { 0.91, 0.70, 0.31 }
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local PANEL_W = 292
+local PANEL_W = 330
 local ROW_H = 38
 local MAX_ROWS = 20
 
@@ -977,6 +983,20 @@ function M:Build()
         self.pickKey = key
     end
     for _, g in ipairs(self.pickCache) do acts[#acts + 1] = g end
+    -- also the pick-ups at the Level route's current stop, so the Compass shows what the Zone Guide says to do next
+    if self.db.followGuide ~= false and self.db.simple ~= false and z.GuideNext then
+        local okG, gl = pcall(z.GuideNext, z)
+        local gz = okG and gl and gl.zone
+        if gz and gz ~= zone then
+            local gkey = key .. ":" .. tostring(gz)
+            if self.gpickKey ~= gkey then
+                local okP, list = pcall(self.BuildPickups, self, z, gz, P)
+                self.gpickCache = okP and list or {}
+                self.gpickKey = gkey
+            end
+            for _, g in ipairs(self.gpickCache or {}) do acts[#acts + 1] = g end
+        end
+    end
     if self.unlockKey ~= key then
         local ok, list = pcall(self.BuildUnlocks, self, z, P)
         self.unlockCache = ok and list or {}
@@ -1249,7 +1269,7 @@ function M:Frame()
     f.zone:SetPoint("TOPRIGHT", f, "TOPRIGHT", -70, -16)
     f.zone:SetTextColor(0.75, 0.75, 0.8)
     f.zone:SetJustifyH("RIGHT")
-    f.zone:SetWidth(90)
+    f.zone:SetWidth(130)
     if f.zone.SetWordWrap then f.zone:SetWordWrap(false) end
     f.partyBtn = W.Button(f, "Party", 50, function() if ns.PartySync then ns.PartySync:Toggle() end end)
     f.partyBtn:SetHeight(18)
@@ -2510,6 +2530,22 @@ end
 function M:ZonePlan(acts, p)
     local z = Z()
     if not (z and z.ZoneList and self.zone) then return nil end
+    -- the levelling route (Zone Guide > Level route) decides where to go next, like an online guide
+    if self.db.followGuide ~= false and z.GuideNext then
+        local g, legs = z:GuideNext()
+        if g then
+            local dry = (#acts == 0)
+            local pick = g
+            if g.zone == self.zone then
+                if not dry then return nil end
+                pick = nil
+                for _, l in ipairs(legs or {}) do if not l.empty and l.zone ~= self.zone then pick = l; break end end
+                if not pick then return nil end
+            end
+            local tr = z:TravelEstimate(pick.zone)
+            return { zone = pick.zone, name = pick.name, ready = pick.quests or 0, minutes = tr and tr.min, dry = dry, guide = true, from = pick.from, to = pick.to }
+        end
+    end
     local ok, list = pcall(z.ZoneList, z, "fit")
     if not ok or not list or not list[1] then return nil end
     -- the Zone Guide already ranks zones by estimated XP per hour (quests that fit your level, travel included),
@@ -2626,7 +2662,20 @@ function M:Render()
     local f = self:Frame()
     f:SetScale(self.db.scale or 1)
     local P = Z() and Z().profile
-    f.zone:SetText(self.zone and Z():ZoneName(self.zone) or "")
+    -- the zone the list is about: the Level route's current stop (as the Zone Guide shows it), or where you stand
+    local focus = self.zone
+    if (self.db.simple ~= false) and self.db.followGuide ~= false and Z() and Z().GuideNext then
+        local g = Z():GuideNext()
+        if g and g.zone then focus = g.zone end
+    end
+    self.focusZone = focus
+    if self.focusZone and self.focusZone ~= self.zone then
+        f.zone:SetText("|cffffd24a" .. (Z():ZoneName(self.focusZone) or "") .. "|r")
+    else
+        f.zone:SetText(self.zone and Z():ZoneName(self.zone) or "")
+    end
+    local simple = self.db.simple ~= false
+    f.track:SetShown(not simple); f.paceLabelL:SetShown(not simple); f.paceLabelR:SetShown(not simple); f.runBar:SetShown(not simple)
     -- pace slider
     local p = (self.db.pace or 60) / 100
     f.track.fill:SetWidth(max(1, f.track:GetWidth() * p))
@@ -2648,14 +2697,34 @@ function M:Render()
     end
     -- rows: a "Next" line, then the route (stops, each with its tasks)
     local list = self.ranked or {}
+    local flying = _G.UnitOnTaxi and UnitOnTaxi("player")
+    if flying then list = {} end
+    -- simple list: only what is in this zone; dungeon runs live in the group line; other zones are summed up below
+    local away, awayOrder = {}, {}
+    if simple then
+        local here = {}
+        local ix = Z() and Z().index
+        for _, a in ipairs(list) do
+            if a.kind ~= "dungeon" then
+                local zid = a.loc and a.loc.area and ix and ix.root and ix.root(a.loc.area)
+                if not zid or zid == focus or zid == self.zone then here[#here + 1] = a
+                else
+                    local e = away[zid]
+                    if not e then e = { zid = zid, hand = 0, work = 0, pick = 0 }; away[zid] = e; awayOrder[#awayOrder + 1] = e end
+                    if a.kind == "turnin" then e.hand = e.hand + 1 elseif a.kind == "pickup" then e.pick = e.pick + 1 else e.work = e.work + 1 end
+                end
+            end
+        end
+        list = here
+    end
     if not self.db.rowsMig then self.db.rowsMig = true; if self.db.rows == 7 then self.db.rows = 10 end end   -- the old default of 7 grows to 10
     local maxRows = min(MAX_ROWS, self.db.rows or 10)
     local stops, flat = self:BuildRoute(list, maxRows)
     self.route = stops
     local shown = #flat
-    local y = 82
+    local y = simple and 44 or 82
     f.hero:Hide(); f.hero2:Hide()
-    if shown > 0 and not self.err then
+    if shown > 0 and not self.err and not simple then
         local s1 = stops[1]
         local n1 = #s1.acts
         local what = n1 == 1 and "1 task" or (n1 .. " tasks")
@@ -2689,17 +2758,21 @@ function M:Render()
                 local st = stops[e.stop]
                 local h = f.heads[e.stop]
                 if not h then
-                    h = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                    h = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                     h:SetWidth(PANEL_W - 28)
                     h:SetJustifyH("LEFT")
                     f.heads[e.stop] = h
                 end
                 local lead = e.stop == 1 and (st.minutes or 0) >= 1 and fmtMin(st.minutes) or (st.leg and ("+" .. fmtMin(st.leg)) or "")
+                if simple then lead = "" end
                 h:ClearAllPoints()
                 h:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -y)
-                h:SetText(("|cffffd24a%d|r  |cffe8e8ee%s|r  |cff9a9aa6%s|r"):format(e.stop, st.label, lead))
+                if simple then h:SetText(("|cffffd24a%s|r"):format(st.label))
+                else h:SetText(("|cffffd24a%d.|r |cffffd24a%s|r  |cff9a9aa6%s|r"):format(e.stop, st.label, lead)) end
                 h:Show()
-                y = y + 16
+                if e.stop > 1 then y = y + 4 end
+                h:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -y)
+                y = y + 18
             end
             b.act = a
             b:ClearAllPoints()
@@ -2756,22 +2829,80 @@ function M:Render()
         end
     end
     local extra = (#list - shown) + (self.hiddenCount or 0)
+    f.empty:ClearAllPoints()
+    f.empty:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -(y + 4))
     if self.err then
         f.empty:SetText(self.err); f.empty:Show()
+        y = y + 8 + (f.empty:GetStringHeight() or 28)
+    elseif flying then
+        -- on a flight path: just the route's next stops, nothing else to read
+        local L = { "|cffffd24aIn flight.|r Suggested areas:" }
+        local g, legs = nil, nil
+        if Z() and Z().GuideNext then g, legs = Z():GuideNext() end
+        local n = 0
+        for _, l in ipairs(legs or {}) do
+            if not l.empty then
+                n = n + 1
+                L[#L + 1] = ("%s%s|r  |cff9a9aa5levels %d-%d, %d quests%s|r"):format(n == 1 and "|cff7fe08a> " or "|cffffffff  ", l.name, l.from, l.to, l.quests,
+                    (l.log or 0) > 0 and (", |cff7fe08a" .. l.log .. " in your log|r|cff9a9aa5") or "")
+                if n >= 4 then break end
+            end
+        end
+        if n == 0 then L[#L + 1] = "|cff9a9aa5The route has nothing left for your level.|r" end
+        -- a good moment to tidy the quest log
+        local okQ, _, nq = pcall(function() return C_QuestLog.GetNumQuestLogEntries() end)
+        local maxQ = (C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept and select(2, pcall(C_QuestLog.GetMaxNumQuestsCanAccept))) or 25
+        if okQ and type(nq) == "number" then
+            L[#L + 1] = " "
+            L[#L + 1] = ("Quest log: %d of %d.%s"):format(nq, tonumber(maxQ) or 25, nq >= (tonumber(maxQ) or 25) - 3 and " |cffffd24aType /et drop to plan what to drop.|r" or "")
+        end
+        f.empty:SetText(table.concat(L, "\n")); f.empty:Show()
+        y = y + 8 + (f.empty:GetStringHeight() or 16 * #L)
     elseif shown == 0 then
         f.empty:SetText("Nothing to do here yet. Talk to quest givers, or check the Zone Guide for the next zone.")
-        f.empty:Show(); y = y + 44
+        f.empty:Show()
+        y = y + 8 + (f.empty:GetStringHeight() or 30)
     else
         f.empty:Hide()
     end
-    if self.plan and shown > 0 or (self.plan and self.plan.dry) then
+    -- other zones, one line each
+    if not f.away then
+        f.away = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        f.away:SetWidth(PANEL_W - 28); f.away:SetJustifyH("LEFT")
+        if f.away.SetWordWrap then f.away:SetWordWrap(true) end
+    end
+    if simple and #awayOrder > 0 and not flying then
+        local L = { "|cffffd24aIn other zones|r" }
+        for k, e in ipairs(awayOrder) do
+            if k > 5 then L[#L + 1] = "|cff9a9aa5  and " .. (#awayOrder - 5) .. " more zones|r"; break end
+            local bits = {}
+            if e.hand > 0 then bits[#bits + 1] = "|cff7fe08a" .. e.hand .. " to hand in|r" end
+            if e.work > 0 then bits[#bits + 1] = e.work .. (e.work == 1 and " task" or " tasks") end
+            if e.pick > 0 then bits[#bits + 1] = e.pick .. " to pick up" end
+            local okn, zn = pcall(function() return Z():ZoneName(e.zid) end)
+            L[#L + 1] = "  " .. ((okn and zn) or "?") .. ":  " .. table.concat(bits, ", ")
+        end
+        f.away:ClearAllPoints()
+        f.away:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -(y + 4))
+        f.away:SetText(table.concat(L, "\n"))
+        f.away:Show()
+        y = y + 8 + (f.away:GetStringHeight() or 14 * #L)
+    else
+        f.away:Hide()
+    end
+    if not flying and (self.plan and shown > 0 or (self.plan and self.plan.dry)) then
         local pl = self.plan
         f.plan:ClearAllPoints()
         f.plan:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -y)
         local when = pl.minutes and (", " .. fmtMin(pl.minutes)) or ""
         -- say it as a step: where to go for more quests, how many are waiting there, and how far
-        local head = pl.dry and "Out of quests here. Go to " or "For more quests, go to "
-        f.plan:SetText(head .. tostring(pl.name) .. " (" .. pl.ready .. " ready" .. when .. ")")
+        if pl.guide then
+            local head = pl.dry and "Out of quests here. Route: go to " or "Route says: go to "
+            f.plan:SetText(head .. "|cffffd24a" .. tostring(pl.name) .. "|r for levels " .. tostring(pl.from) .. "-" .. tostring(pl.to) .. " (" .. pl.ready .. " quests" .. when .. ")")
+        else
+            local head = pl.dry and "Out of quests here. Go to " or "For more quests, go to "
+            f.plan:SetText(head .. tostring(pl.name) .. " (" .. pl.ready .. " ready" .. when .. ")")
+        end
         f.plan:SetWordWrap(true)
         f.plan:Show()
         y = y + max(20, (f.plan:GetStringHeight() or 14) + 6)
@@ -2825,10 +2956,13 @@ function M:Render()
     else
         f.groupBtn:Hide()
     end
+    if simple then extra = #list - shown end
+    if flying then extra = 0 end
     if extra > 0 then
         f.more:ClearAllPoints()
         f.more:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -y)
-        f.more:SetText(("+%d more%s"):format(extra, (self.hiddenCount or 0) > 0 and (" (" .. self.hiddenCount .. " hidden" .. ((self.hardCount or 0) > 0 and (", " .. self.hardCount .. " too hard for now") or " by pace") .. ")") or ""))
+        if simple then f.more:SetText(("+%d more here"):format(#list - shown)) else
+        f.more:SetText(("+%d more%s"):format(extra, (self.hiddenCount or 0) > 0 and (" (" .. self.hiddenCount .. " hidden" .. ((self.hardCount or 0) > 0 and (", " .. self.hardCount .. " too hard for now") or " by pace") .. ")") or "")) end
         f.more:Show()
         y = y + 16
     else
@@ -2859,6 +2993,9 @@ function M:Refresh(force)
         local rebuild = self.dirty or self.progress or mapChanged or not self.cands or (now - (self.builtAt or 0) > 120)
         -- nothing changed and you have not moved: leave the panel alone (the cheap case, nearly every tick while standing still)
         if not (force or rebuild or moved or (now - (self.rankedAt or 0) > 15)) then return end
+        -- steady list: the order is only worked out again when something real changes (you accept or hand in a quest, level up,
+        -- change zone, or ask for it). Walking around and objective ticks keep the order you already have.
+        local structural = force or self.dirty or mapChanged or not self.order or (self.db.steady == false)
         if rebuild then
             local acts, why = ns.Perf.Run("Quest Compass build", self.Build, self)
             self.err = (not acts) and why or nil
@@ -2870,6 +3007,7 @@ function M:Refresh(force)
             self.runwayAt, self.runwayKey = now, lvKey
         end
         ns.Perf.Run("Quest Compass rank", self.Rank, self)
+        if structural then self:FreezeOrder() else self:ApplyOrder() end
         ns.Perf.Run("Quest Compass draw", self.Render, self)
         pcall(self.AutoAreas, self)
         self.rankedAt = now
@@ -2891,6 +3029,23 @@ useEv:SetScript("OnEvent", function(_, event)
     if M.useWait then M.useWait = false; M.progress = true; pcall(M.Refresh, M, true) end
 end)
 
+-- a quest keeps its place whether it is "work on" or "hand in"; a pick-up is keyed by its giver
+local function orderKey(a)
+    if a.rec and a.kind ~= "pickup" then return "q" .. tostring(a.rec.id) end
+    return tostring(a.kind) .. ":" .. tostring(a.title)
+end
+function M:FreezeOrder()
+    self.order = {}
+    for i, a in ipairs(self.ranked or {}) do self.order[orderKey(a)] = i end
+end
+function M:ApplyOrder()
+    local o, list = self.order, self.ranked
+    if not (o and list) then return end
+    local pos = {}
+    for i, a in ipairs(list) do pos[a] = o[orderKey(a)] or (1000 + i) end
+    table.sort(list, function(x, y) return pos[x] < pos[y] end)
+end
+
 function M:Tick(dt)
     self.acc = (self.acc or 0) + dt
     if self.acc < 1.5 then return end
@@ -2907,7 +3062,7 @@ function M:MarkDirty() self.dirty = true end
 function M:MarkProgress() self.progress = true end      -- an objective moved: only the quests you hold need re-reading
 
 function M:OnEnable()
-    for _, e in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
+    for _, e in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST" }) do
         pcall(self.RegisterEvent, self, e, "MarkDirty")
     end
     pcall(self.RegisterEvent, self, "QUEST_LOG_UPDATE", "MarkProgress")

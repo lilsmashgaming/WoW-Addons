@@ -42,12 +42,15 @@ Modules\LedgerInsight.lua
 Travel.lua
 ZonesUI.lua
 HandyUI.lua
+Mixer.lua
 Minimap.lua
 Pulse.lua
 FishingUI.lua
 ProfUI.lua
 PadUI.lua
 Tweaks.lua
+QuestItems.lua
+QuestClean.lua
 Hub.lua
 PvP.lua
 Debug.lua

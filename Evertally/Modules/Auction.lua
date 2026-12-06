@@ -24,7 +24,7 @@ local M = ns:NewModule("auction", "Ledger", {
         { type = "cycle", key = "tipDE", label = "Disenchanting value (green armor and weapons)", choices = { { "always", "Always" }, { "ctrl", "Hold Ctrl" }, { "off", "Never" } } },
         { type = "cycle", key = "tipSelling", label = "How fast it has been selling", choices = { { "always", "Always" }, { "ctrl", "Hold Ctrl" }, { "off", "Never" } } },
         { type = "cycle", key = "tipVendors", label = "Which vendors sell it", choices = { { "always", "Always" }, { "ctrl", "Hold Ctrl" }, { "off", "Never" } } },
-        { type = "check", key = "scanSound", label = "Play a sound when a price scan finishes" },
+        { type = "check", key = "scanSound", label = "Play the auction coin sound when a price scan finishes" },
         { type = "slider", key = "scanRemind", label = "Remind me to scan when the last scan is older than (hours, 0 = never)", min = 0, max = 48, step = 1 },
         { type = "slider", key = "historyDays", label = "Days of price history to keep", min = 7, max = 180, step = 1 },
     },
@@ -337,10 +337,95 @@ end
 -- called when a scan has saved: a short tone, and the bar shows full for a moment
 function M:ScanDone()
     self.doneAt = GetTime()
-    if self.db and self.db.scanSound ~= false and PlaySound then
-        pcall(PlaySound, (SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960, "Master")
+    self:ScanSound()
+    self:PaintProgress()
+    if C_Timer and C_Timer.After then C_Timer.After(5, function() self:PaintProgress(); if self.PaintPanel then self:PaintPanel() end end) end
+end
+
+-- the auction house's own coin "ching ching" (the sound when you walk away with the auction window open), on the
+-- Master channel so it plays even with sound effects turned down
+function M:ScanSound()
+    if not (self.db and self.db.scanSound ~= false and PlaySound) then return end
+    local K = _G.SOUNDKIT or {}
+    pcall(PlaySound, K.AUCTION_WINDOW_CLOSE or 5275, "Master")
+end
+
+-- the progress bar in the Ledger strip, and a small bar at the top of the screen when the Ledger is not open
+local function fmtInt(n) return (F and F.Int and F.Int(n)) or tostring(n) end
+function M:ProgressInfo()
+    local sc = self.scan
+    if sc then
+        local fr = self:Fraction() or 0
+        local t
+        if sc.mode == "full" then
+            if sc.phase == "read" and sc.n and sc.n > 0 then t = ("Scanning: reading %s of %s auctions"):format(fmtInt(sc.i or 0), fmtInt(sc.n))
+            elseif sc.lastN and sc.lastN > 0 then t = ("Scanning: the game is sending the list (%s so far)"):format(fmtInt(sc.lastN))
+            else t = "Scanning: asking the game for the list..." end
+        else
+            t = ("Scanning: %s items read"):format(fmtInt(sc.count or 0))
+        end
+        return fr, t, ("%d%%"):format(math.floor(fr * 100 + 0.5)), "run"
     end
-    if C_Timer and C_Timer.After then C_Timer.After(3, function() if self.PaintPanel then self:PaintPanel() end end) end
+    if self.doneAt and GetTime() - self.doneAt < 5 then
+        local p = self:Prices()
+        return 1, ("Scan finished: prices saved for %s items"):format(fmtInt(p and p.count or 0)), "100%", "done"
+    end
+    local p = self:Prices()
+    if p and p.time and p.time > 0 then
+        local wait = p.time + gap(p) - now()
+        local w = wait > 0 and ("   |cff9a9aa5(next scan allowed in %d:%02d)|r"):format(math.floor(wait / 60), math.floor(wait % 60)) or ""
+        return 0, ("Last scan %s%s%s"):format(ago(p.time), p.by and (" by " .. p.by) or "", w), "", "idle"
+    end
+    return 0, "No prices saved yet. Press Scan to read the auction house.", "", "idle"
+end
+
+function M:PaintProgress()
+    local fr, text, pct, state = self:ProgressInfo()
+    local P = self.panel
+    if P and P.bar then
+        P.bar:SetValue(fr)
+        P.bar:SetStatusBarColor(state == "done" and 0.35 or 0.95, state == "done" and 0.8 or 0.68, state == "done" and 0.35 or 0.18, 1)
+        P.bar.txt:SetText(text)
+        P.bar.pct:SetText(pct)
+    end
+    -- floating bar: while scanning (or just done) and the Ledger panel is not on screen
+    local show = (state ~= "idle") and not (P and P:IsVisible())
+    local T = self.toast
+    if show and not T then
+        T = CreateFrame("Frame", "EvertallyScanToast", UIParent)
+        T:SetSize(420, 46)
+        T:SetPoint("TOP", UIParent, "TOP", 0, -120)
+        T:SetFrameStrata("HIGH")
+        T.bg = T:CreateTexture(nil, "BACKGROUND"); T.bg:SetAllPoints(T); T.bg:SetColorTexture(0.04, 0.04, 0.06, 0.92)
+        T.edge = T:CreateTexture(nil, "BORDER"); T.edge:SetPoint("TOPLEFT"); T.edge:SetPoint("TOPRIGHT"); T.edge:SetHeight(2)
+        T.edge:SetColorTexture(0.95, 0.68, 0.18, 1)
+        T.title = T:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        T.title:SetPoint("TOPLEFT", T, "TOPLEFT", 10, -7)
+        T.title:SetText("Evertally price scan")
+        T.pct = T:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        T.pct:SetPoint("TOPRIGHT", T, "TOPRIGHT", -10, -5)
+        T.bar = CreateFrame("StatusBar", nil, T)
+        T.bar:SetPoint("BOTTOMLEFT", T, "BOTTOMLEFT", 10, 7); T.bar:SetPoint("BOTTOMRIGHT", T, "BOTTOMRIGHT", -10, 7)
+        T.bar:SetHeight(14)
+        T.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        T.bar:SetMinMaxValues(0, 1)
+        T.bar.bg = T.bar:CreateTexture(nil, "BACKGROUND"); T.bar.bg:SetAllPoints(T.bar); T.bar.bg:SetColorTexture(0.1, 0.09, 0.11, 1)
+        T.txt = T.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        T.txt:SetPoint("CENTER", T.bar, "CENTER", 0, 0)
+        T.txt:SetShadowColor(0, 0, 0, 1); T.txt:SetShadowOffset(1, -1)
+        self.toast = T
+    end
+    if T then
+        if show then
+            T.bar:SetValue(fr)
+            T.bar:SetStatusBarColor(state == "done" and 0.35 or 0.95, state == "done" and 0.8 or 0.68, state == "done" and 0.35 or 0.18, 1)
+            T.pct:SetText(pct)
+            T.txt:SetText(text:gsub("^Scanning: ", ""))
+            T:Show()
+        else
+            T:Hide()
+        end
+    end
 end
 
 local function addSample(sc, t) if #sc.samples < 6 then sc.samples[#sc.samples + 1] = t end end
@@ -1008,14 +1093,15 @@ end
 -- The Scan button on the auction house window
 ---------------------------------------------------------------------
 function M:PaintButton()
+    pcall(self.PaintProgress, self)
     local b = self.button
     if not b then return end
     local p = self:Prices()
     -- the game allows one full scan per 15 minutes for the whole account: show the countdown instead of a button that refuses
     local wait = (not self.scan) and p and p.time and p.time > 0 and (p.time + gap(p) - now()) or 0
-    if self.scan then b:SetLabel(self:Progress())
-    elseif wait > 0 then b:SetLabel(("Scan again in %d:%02d"):format(floor(wait / 60), floor(wait % 60)))
-    else b:SetLabel("Scan prices") end
+    if self.scan then b:SetLabel("Scanning...")
+    elseif wait > 0 then b:SetLabel(("Wait %d:%02d"):format(floor(wait / 60), floor(wait % 60)))
+    else b:SetLabel("Scan") end
     if wait > 0 and self.isOpen and not self.tickPending and C_Timer and C_Timer.After then
         self.tickPending = true
         C_Timer.After(1, function() self.tickPending = false; if self.isOpen then self:PaintButton() end end)
@@ -1084,7 +1170,12 @@ function M:FirstTimeNotice()
             c:Hide()
         end)
         c.ok:SetHeight(20); c.ok:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -10, 8)
-        c.scan = ns.Widgets.Button(c, "Scan", 70, function() c:Hide(); M:StartScan() end)
+        c.scan = ns.Widgets.Button(c, "Scan", 70, function()
+            c:Hide()
+            -- show the scan where you can see it: open the Evertally tab first, then start
+            if M.ShowPanel then pcall(M.ShowPanel, M) end
+            M:StartScan()
+        end)
         c.scan:SetHeight(20); c.scan:SetPoint("RIGHT", c.ok, "LEFT", -6, 0)
         self.welcome = c
     end
@@ -1092,7 +1183,7 @@ function M:FirstTimeNotice()
     self.welcomeMode = mode
     if mode == "first" then
         c.t:SetText("Welcome to Ledger")
-        c.b:SetText("Press |cffe8b34fScan prices|r (top right of this window) once so Ledger can learn what things cost. It only reads the list: it never buys, bids or posts. The more often you scan, the better its tips get.")
+        c.b:SetText("Press |cffe8b34fScan|r (bottom left of the Evertally tab) once so Ledger can learn what things cost. It only reads the list: it never buys, bids or posts. The more often you scan, the better its tips get.")
         c.ok:SetLabel("Got it"); c.scan:Hide()
     else
         local h = math.floor((self.staleAge or 0) / 3600)
@@ -1146,6 +1237,7 @@ function M:OnDisable()
     self.scan = nil
     self:StopTicker()
     if self.button then self.button:Hide() end
+    if self.toast and not self.scan then self.toast:Hide() end
     if self.HidePanel then self:HidePanel() end
     if self.tab then self.tab:Hide() end
 end

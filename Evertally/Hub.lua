@@ -740,7 +740,8 @@ function Hub:Init()
     if ns.Pad and ns.Pad.Page then
         local sp = ns.Pad.Page(); sp.gap, sp.section = true, "ON THE ROAD"; self:AddPage(sp)
     end
-    if ns.Tweaks and ns.Tweaks.Page then local sp = ns.Tweaks.Page(); sp.gap, sp.section = true, "GAME"; self:AddPage(sp) end
+    if ns.Clean and ns.Clean.Page then local sp = ns.Clean.Page(); sp.gap, sp.section = true, "GAME"; self:AddPage(sp) end
+    if ns.Tweaks and ns.Tweaks.Page then self:AddPage(ns.Tweaks.Page()) end
     local settingsPage = true
     self:AddPage({ id = "settings", title = "Settings", icon = "rail:settings", sub = "", noHeader = true, gap = true, section = "ADDON",
         railTip = "Every option, with a description and a search box.", build = function() end, onShow = settingsShow, onHide = settingsHide })

@@ -335,25 +335,7 @@ function M:PaintPanel()
     if not P then return end
     if self.page and self.page ~= "market" and self.LedgerRefresh then self:LedgerRefresh() end
     local p = self:Prices()
-    P.scan:SetLabel(self.scan and self:Progress() or "Scan prices")
-    if P.bar then
-        local fr = self.scan and self:Fraction()
-        if fr then
-            P.bar:SetValue(fr); P.bar.txt:SetText(self:Progress()); P.bar:Show()
-        elseif self.doneAt and GetTime() - self.doneAt < 3 then
-            P.bar:SetValue(1); P.bar.txt:SetText("Scan finished"); P.bar:Show()
-        else
-            P.bar:Hide()
-        end
-    end
-    if self.scan then
-        P.status:SetText(self:Progress())
-    elseif p and p.time and p.time > 0 then
-        local sc = self:ScanStats()
-        P.status:SetText(("Last scan %s%s"):format(M.Ago(p.time), p.by and (" by " .. p.by) or ""))
-    else
-        P.status:SetText("No scan saved yet. Press the magnifier at the top right once to fill this tab.")
-    end
+    self:PaintProgress()
 end
 
 function M:RefreshList()
@@ -389,33 +371,52 @@ function M:MakePanel()
     P.bg:SetColorTexture(0.06, 0.06, 0.09, 1)
     P:Hide()
 
-    -- progress bar along the bottom edge: shown while a scan runs, full for a moment when it finishes
-    local bar = CreateFrame("StatusBar", nil, P)
-    bar:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 0, 0)
-    bar:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", 0, 0)
-    bar:SetHeight(16)
-    bar:SetFrameLevel(P:GetFrameLevel() + 20)
+    -- scan strip along the bottom: a clear Scan button, then a progress bar with a percent (or when the last scan was)
+    local strip = CreateFrame("Frame", nil, P)
+    strip:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 6, 12)     -- clear of the window's bottom border
+    strip:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", -6, 12)
+    strip:SetHeight(32)
+    strip:SetFrameLevel(P:GetFrameLevel() + 20)
+    strip:EnableMouse(true)
+    strip.bg = strip:CreateTexture(nil, "BACKGROUND")
+    strip.bg:SetAllPoints(strip)
+    strip.bg:SetColorTexture(0.03, 0.03, 0.05, 0.97)
+    strip.line = strip:CreateTexture(nil, "BORDER")
+    strip.line:SetPoint("TOPLEFT"); strip.line:SetPoint("TOPRIGHT"); strip.line:SetHeight(1)
+    strip.line:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.5)
+    P.strip = strip
+    P.scan = W.Button(strip, "Scan", 120, function() M:StartScan() end)
+    P.scan:SetHeight(24)
+    P.scan:SetFrameLevel(strip:GetFrameLevel() + 5)
+    P.scan:SetPoint("LEFT", strip, "LEFT", 8, 0)
+    P.scan:SetTip("Scan prices", "Reads the auction list and saves the cheapest and typical price of every item on this PC. Read-only: never buys, bids or posts. A tone plays when it is done.")
+    local bar = CreateFrame("StatusBar", nil, strip)
+    bar:SetPoint("LEFT", P.scan, "RIGHT", 10, 0)
+    bar:SetPoint("RIGHT", strip, "RIGHT", -10, 0)
+    bar:SetHeight(20)
     bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    bar:SetStatusBarColor(0.91, 0.62, 0.2, 1)
+    bar:SetStatusBarColor(0.95, 0.68, 0.18, 1)
     bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    bar.edge = bar:CreateTexture(nil, "BACKGROUND", nil, -1)
+    bar.edge:SetPoint("TOPLEFT", -1, 1); bar.edge:SetPoint("BOTTOMRIGHT", 1, -1)
+    bar.edge:SetColorTexture(ACCENT[1] * 0.6, ACCENT[2] * 0.6, ACCENT[3] * 0.6, 1)
     bar.bg = bar:CreateTexture(nil, "BACKGROUND")
     bar.bg:SetAllPoints(bar)
-    bar.bg:SetColorTexture(0.03, 0.03, 0.05, 0.95)
-    bar.txt = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    bar.txt:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    bar.bg:SetColorTexture(0.08, 0.07, 0.09, 1)
+    bar.txt = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    bar.txt:SetPoint("LEFT", bar, "LEFT", 8, 0)
     bar.txt:SetShadowColor(0, 0, 0, 1); bar.txt:SetShadowOffset(1, -1)
-    bar:Hide()
+    bar.pct = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    bar.pct:SetPoint("RIGHT", bar, "RIGHT", -8, 0)
+    bar.pct:SetShadowColor(0, 0, 0, 1); bar.pct:SetShadowOffset(1, -1)
     P.bar = bar
 
     -- top strip: title, status, scan
     local head = W.Label(P, "Ledger", "GameFontNormalLarge")
     head:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
     head:SetPoint("TOPLEFT", P, "TOPLEFT", 12, -10)
-    P.status = W.Label(P, "")
-    P.status:SetPoint("LEFT", head, "RIGHT", 16, 0)
-    P.scan = W.IconButton(P, "compass", 26, "Scan prices", function() M:StartScan() end)
-    P.scan:SetPoint("TOPRIGHT", P, "TOPRIGHT", -12, -8)
-    P.scan:SetTip("Scan prices", "Reads the auction list and saves the cheapest and typical price of every item on this PC. Read-only: never buys, bids or posts. Your current search results change while it runs.")
+    P.status = P.bar.txt
     local rule = P:CreateTexture(nil, "ARTWORK")
     rule:SetColorTexture(1, 1, 1, 0.08)
     rule:SetPoint("TOPLEFT", P, "TOPLEFT", 8, -38)
@@ -812,6 +813,13 @@ function M:TogglePanel()
         setOwnTabsSelected(_G.AuctionHouseFrame, false)
         if self.tab then self.tab:SetActive(true) end
     end
+end
+
+-- open the Evertally tab in the auction window (does nothing if it is already up)
+function M:ShowPanel()
+    if not self.panel then return end
+    if self.panel:IsShown() and self.panel:GetParent() == _G.AuctionHouseFrame then return end
+    self:TogglePanel()
 end
 
 function M:HidePanel()

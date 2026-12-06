@@ -360,7 +360,7 @@ function M:BuildDealsPage(pg, h)
     pg.msg:SetJustifyV("TOP")
     pg.foot = h.text(pg, W, 12, -410, 750, { 0.6, 0.6, 0.66 })
     pg.foot:ClearAllPoints()
-    pg.foot:SetPoint("BOTTOMLEFT", pg, "BOTTOMLEFT", 12, 22)
+    pg.foot:SetPoint("BOTTOMLEFT", pg, "BOTTOMLEFT", 12, 50)
     pg.foot:SetHeight(28)
     pg.foot:SetJustifyV("BOTTOM")
     pg.ids = {}

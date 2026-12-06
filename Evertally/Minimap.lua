@@ -43,7 +43,11 @@ local function tooltip(btn)
         ns.Pulse:AddBrief(GameTooltip)
     end
     GameTooltip:AddLine(" ")
+    if ns.Mixer and ns.Mixer.Get("Sound_MasterVolume") then
+        row("Volume", ("%d%%"):format(math.floor(ns.Mixer.Get("Sound_MasterVolume") * 100 + 0.5)))
+    end
     GameTooltip:AddLine("Click: open    Right-click: menu    Drag: move", 0.6, 0.6, 0.65)
+    GameTooltip:AddLine("Middle-click: volume mixer    Wheel: master volume", 0.6, 0.6, 0.65)
     GameTooltip:Show()
 end
 
@@ -54,7 +58,7 @@ function M:Create()
     b:SetSize(31, 31)
     b:SetFrameStrata("MEDIUM")
     b:SetFrameLevel(8)
-    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
     b:RegisterForDrag("LeftButton")
     local icon = b:CreateTexture(nil, "ARTWORK")
     icon:SetSize(21, 21)
@@ -71,9 +75,15 @@ function M:Create()
     hl:SetBlendMode("ADD")
 
     b:SetScript("OnEnter", tooltip)
+    b:EnableMouseWheel(true)
+    b:SetScript("OnMouseWheel", function(self, delta)
+        local v = ns.Mixer and ns.Mixer.Nudge(delta)
+        if v and GameTooltip and GameTooltip:IsOwned(self) then tooltip(self) end
+    end)
     b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     b:SetScript("OnClick", function(self, button)
         if IsShiftKeyDown and IsShiftKeyDown() and button == "LeftButton" then ns.Zones.UI:Toggle(); return end
+        if button == "MiddleButton" and ns.Mixer then ns.Mixer.Toggle(self); return end
         if button == "LeftButton" and ns.Hub then ns.Hub:Toggle(); return end
         M:OpenMenu(self)
     end)
@@ -95,6 +105,7 @@ function M:OpenMenu(anchor)
     ns.Menu:Open(anchor, {
         { text = "Evertally", header = true },
         { text = "Open Evertally  (all modules and settings)", onClick = function() if ns.Hub then ns.Hub:Open() end end },
+        { text = "Volume mixer  (master, music, effects...)", onClick = function() if ns.Mixer then ns.Mixer.Toggle(anchor) end end },
         { text = "Zone Guide  (where to quest next)", onClick = function() if ns.Hub then ns.Hub:Open("zones") else ns.Zones.UI:Toggle() end end },
         { text = "Waymarks  (map notes, find trainers and vendors)", onClick = function() if ns.Hub then ns.Hub:Open("handy") else ns.Handy:Command("", "") end end },
         { text = "Ledger  (auction prices and history)", onClick = function() if ns.Hub then ns.Hub:Open("auction") elseif ns.Auction and ns.Auction.OpenWindow then ns.Auction:ToggleWindow() end end },
