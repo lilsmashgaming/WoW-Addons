@@ -389,7 +389,7 @@ function M:VendorLine(tooltip, itemID, lo)
 end
 
 function M:ExtraLines(tooltip, itemID, lo)
-    if self.DisenchantLines and self:TipOn("tipDE") then pcall(self.DisenchantLines, self, tooltip, itemID, lo) end
+    if self.DisenchantLines and self:TipOn("tipDE") and (not self.CanDisenchant or self:CanDisenchant()) then pcall(self.DisenchantLines, self, tooltip, itemID, lo) end
     if self.StackLine then self:StackLine(tooltip, itemID, lo) end
 end
 

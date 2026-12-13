@@ -88,6 +88,36 @@ local function matName(self, id)
 end
 
 
+-- does this character know Disenchant (that is, has Enchanting)? Checked once and again when skills change.
+local canDE
+local function knowsDisenchant()
+    local id = 13262
+    local okA, a = pcall(function() return _G.IsPlayerSpell and IsPlayerSpell(id) end)
+    if okA and a then return true end
+    local okB, b = pcall(function() return C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(id) end)
+    if okB and b then return true end
+    local okC, c = pcall(function() return _G.IsSpellKnown and IsSpellKnown(id) end)
+    if okC and c then return true end
+    -- fall back to the profession list (Enchanting is skill line 333)
+    if _G.GetProfessions and _G.GetProfessionInfo then
+        local okP, p1, p2 = pcall(GetProfessions)
+        for _, idx in ipairs({ okP and p1 or nil, okP and p2 or nil }) do
+            local okI, _, _, _, _, _, _, line = pcall(GetProfessionInfo, idx)
+            if okI and line == 333 then return true end
+        end
+    end
+    return false
+end
+function M:CanDisenchant()
+    if canDE == nil then canDE = knowsDisenchant() end
+    return canDE
+end
+do
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_LOGIN", "SKILL_LINES_CHANGED", "LEARNED_SPELL_IN_TAB", "SPELLS_CHANGED" }) do pcall(f.RegisterEvent, f, e) end
+    f:SetScript("OnEvent", function() canDE = nil end)
+end
+
 function M:DisenchantLines(tooltip, itemID, lo)
     local d = self:Disenchant(itemID)
     if not d then return end

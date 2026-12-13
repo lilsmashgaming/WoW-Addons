@@ -3,6 +3,7 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- The disenchanting value in item tooltips now shows only on characters that know Disenchant (have Enchanting).
 - Ledger scan reminder: its Scan button now opens the Evertally tab in the auction window and starts the scan there, so you see the progress bar instead of it running in the background.
 - NEW volume mixer: middle-click the minimap button (or Volume mixer in its right-click menu, or `/et volume`) for sliders and on/off boxes for Master, Music, Effects, Ambience and Dialog. The mouse wheel over the minimap button turns the master volume up or down 5%; the button's tooltip shows the volume. Uses the game's own sound settings.
 - Quest item tooltips no longer call valuable items junk. An item another quest still needs (say a Green Hills of Stranglethorn page) says Keep, and which quest; an item no quest needs but that sells says what it is worth (auction or vendor) and to keep or sell it. Only a quest item with no quest left and no value says Safe to delete, and only those are listed on the Quest log page.
