@@ -43,6 +43,7 @@ Travel.lua
 ZonesUI.lua
 HandyUI.lua
 Mixer.lua
+Roll.lua
 Minimap.lua
 Pulse.lua
 FishingUI.lua

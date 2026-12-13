@@ -106,6 +106,12 @@ function M:OpenMenu(anchor)
         { text = "Evertally", header = true },
         { text = "Open Evertally  (all modules and settings)", onClick = function() if ns.Hub then ns.Hub:Open() end end },
         { text = "Volume mixer  (master, music, effects...)", onClick = function() if ns.Mixer then ns.Mixer.Toggle(anchor) end end },
+        { text = "Roll dice button", checked = not (ns.db and ns.db.roll and ns.db.roll.shown == false), onClick = function()
+            if not ns.Roll then return end
+            local d = ns.db.roll or {}; ns.db.roll = d
+            d.shown = (d.shown == false)
+            local b = ns.Roll.Button(); b:SetShown(d.shown)
+        end },
         { text = "Zone Guide  (where to quest next)", onClick = function() if ns.Hub then ns.Hub:Open("zones") else ns.Zones.UI:Toggle() end end },
         { text = "Waymarks  (map notes, find trainers and vendors)", onClick = function() if ns.Hub then ns.Hub:Open("handy") else ns.Handy:Command("", "") end end },
         { text = "Ledger  (auction prices and history)", onClick = function() if ns.Hub then ns.Hub:Open("auction") elseif ns.Auction and ns.Auction.OpenWindow then ns.Auction:ToggleWindow() end end },

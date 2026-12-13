@@ -210,6 +210,8 @@ SlashCmdList["EVERTALLY"] = function(msg)
         if ns.PartySync then ns.PartySync:Toggle() end
     elseif cmd == "drop" or cmd == "cleanup" or cmd == "log" then
         if ns.Hub then ns.Hub:Open("cleanup") end
+    elseif cmd == "roll" or cmd == "dice" then
+        if ns.Roll then ns.Roll.Slash(msg:match("^%S+%s+(.+)$") or "") end
     elseif cmd == "volume" or cmd == "mixer" or cmd == "sound" then
         if ns.Mixer then ns.Mixer.Toggle() end
     elseif cmd == "scansound" then

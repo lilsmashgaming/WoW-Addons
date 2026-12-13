@@ -3,6 +3,8 @@
 All notable changes to Evertally. Newest first.
 
 ## 0.29.1
+- Dice roll: fixed "no answer" on this client, where roll lines carry a surname ("Name Surname rolls 86 (1-100)"); your own roll is now recognised and lands on the real number.
+- NEW dice button: a movable dice on screen does /roll with a slot-machine reveal. Numbers spin and tick, slow down, then land on your real roll with a pop and a burst, coloured by how good it is (grey, green, blue, purple, orange, gold), with a sound to match (level-up for a max roll, a groan for a 1). Rolls by others show too, and a board under it ranks everyone's rolls from the last minute, highest first. Right-click the dice for the range (100, 20, 6, 1000); `/et roll`, `/et roll 20`, `/et roll 5-10`, `/et roll hide|show`; also in the minimap menu.
 - The disenchanting value in item tooltips now shows only on characters that know Disenchant (have Enchanting).
 - Ledger scan reminder: its Scan button now opens the Evertally tab in the auction window and starts the scan there, so you see the progress bar instead of it running in the background.
 - NEW volume mixer: middle-click the minimap button (or Volume mixer in its right-click menu, or `/et volume`) for sliders and on/off boxes for Master, Music, Effects, Ambience and Dialog. The mouse wheel over the minimap button turns the master volume up or down 5%; the button's tooltip shows the volume. Uses the game's own sound settings.
