@@ -215,6 +215,16 @@ SlashCmdList["EVERTALLY"] = function(msg)
         if ns.Hub then ns.Hub:Open("cleanup") end
     elseif cmd == "roll" or cmd == "dice" then
         if ns.Roll then ns.Roll.Slash(msg:match("^%S+%s+(.+)$") or "") end
+    elseif cmd == "recap" then
+        local a = (msg:match("^%S+%s+(%S+)") or ""):lower()
+        if a == "off" then ns.db.recapOff = true; ns:Print("The recap card at login is off. /et recap on brings it back.")
+        elseif a == "on" then ns.db.recapOff = nil; ns:Print("The recap card shows at login again.")
+        elseif a == "last" and ns.Recap then local d = ns.db.recap and ns.db.recap[(UnitName("player") or "?") .. "-" .. (GetRealmName() or "")]; if d and d.last then ns.Recap:Show(d.last) else ns:Print("No earlier session on this character yet.") end
+        elseif ns.Recap then ns.Recap:ShowNow() end
+    elseif cmd == "share" or cmd == "sync" then
+        local S = ns.Share
+        if S and S.enabled then S:Hello(); ns:Print("Saying hello to friends who run Evertally on this realm; prices and spots follow in the background. " .. (S:StatusLine() or ""))
+        else ns:Print("Sharing is off. Turn it on in Settings > Sharing.") end
     elseif cmd == "mail" then
         if ns.Mail then ns.Mail.Slash(msg:match("^%S+%s+(.+)$") or "") end
     elseif cmd == "volume" or cmd == "mixer" or cmd == "sound" then
@@ -268,4 +278,40 @@ SlashCmdList["EVERTALLY"] = function(msg)
     else
         for _, line in ipairs(HELP) do print(line) end
     end
+end
+
+-- Companion addons: some Evertally features read their data from other addons (nothing of theirs is copied in).
+-- On login, say once which are missing and what that turns off, so an empty feature never looks broken.
+do
+    local NEED = {
+        { "AtlasLootClassic", "leveling hints on materials (Keep / Send to bank) and dungeon drops in Ledger" },
+        { "QuestieDB", "the Zone Guide, the Quest Compass and quest item notes" },
+    }
+    local function present(name)
+        local A = _G.C_AddOns
+        local get = (A and A.GetAddOnInfo) or _G.GetAddOnInfo
+        if not get then return true end
+        local ok, nm, _, _, loadable, reason = pcall(get, name)
+        if not ok or not nm then return false end
+        return reason ~= "MISSING"
+    end
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function()
+        if ns.db then ns.db.tallies = nil end          -- Tallies were removed: drop their saved scores
+        C_Timer.After(6, function()
+            local miss = {}
+            for _, n in ipairs(NEED) do if not present(n[1]) then miss[#miss + 1] = n end end
+            ns.missingCompanions = miss
+            if #miss == 0 then return end
+            local g = ns.db and ns.db.general
+            local key = ""
+            for _, n in ipairs(miss) do key = key .. n[1] .. ";" end
+            if g and g.companionNote == key then return end        -- told once for this set; again only if it changes
+            if g then g.companionNote = key end
+            for _, n in ipairs(miss) do
+                ns:Print(("|cffffd24a%s is not installed.|r Without it Evertally has no %s. Install it (CurseForge or wherever you get addons) to turn that on."):format(n[1], n[2]))
+            end
+        end)
+    end)
 end

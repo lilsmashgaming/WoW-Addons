@@ -342,6 +342,7 @@ end
 -- called when a scan has saved: a short tone, and the bar shows full for a moment
 function M:ScanDone()
     self.doneAt = GetTime()
+    if ns.Share and ns.Share.AfterScan then pcall(ns.Share.AfterScan, ns.Share) end
     self:ScanSound()
     self:PaintProgress()
     if self.HotAlert and C_Timer and C_Timer.After then C_Timer.After(2, function() pcall(self.HotAlert, self) end) end
@@ -380,7 +381,8 @@ function M:ProgressInfo()
     if p and p.time and p.time > 0 then
         local wait = p.time + gap(p) - now()
         local w = wait > 0 and ("   |cff9a9aa5(next scan allowed in %d:%02d)|r"):format(math.floor(wait / 60), math.floor(wait % 60)) or ""
-        return 0, ("Last scan %s%s%s"):format(ago(p.time), p.by and (" by " .. p.by) or "", w), "", "idle"
+        local sh = ns.Share and ns.Share.StatusLine and select(2, pcall(ns.Share.StatusLine, ns.Share))
+        return 0, ("Last scan %s%s%s%s"):format(ago(p.time), p.by and (" by " .. p.by) or "", type(sh) == "string" and ("   |cff9a9aa5" .. sh .. "|r") or "", w), "", "idle"
     end
     return 0, "No prices saved yet. Press Scan to read the auction house.", "", "idle"
 end

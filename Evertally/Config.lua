@@ -26,6 +26,7 @@ local ABOUT = {
     nextup = "Your quest tracker, ranked: what to hand in, work on or pick up first from where you stand. A pace slider runs from Relaxed to Speedrun, and an XP runway check makes sure you still have the XP to reach 60.",
     talk = "A dialogue box for quest and NPC text. Press Space to continue, accept and turn in.",
     auction = "Your own auction ledger: prices, history, your sales and what is worth crafting. Scans only when you click, and never buys or sells for you.",
+    share = "Swaps your auction prices and mining/herb spots with Battle.net friends who also run Evertally on your realm and faction, so whoever scanned last updates you both. Hidden addon messages, only what changed, paused in combat and instances. Nothing personal is sent.",
     fishing = "A fishing journal (every catch, what it is worth, your best places, medals) and a one-click swap into your fishing gear and back. Open it with /et fish.",
     handy = "Your own map notes plus a finder for trainers, vendors and flight masters. Alt+click the world map to add a note.",
 }

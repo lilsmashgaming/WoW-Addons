@@ -3,7 +3,7 @@ local ADDON, ns = ...
 _G.Evertally = ns
 
 ns.name = ADDON
-ns.version = "0.39.3"
+ns.version = "0.41.0"
 ns.modules, ns.moduleOrder = {}, {}
 ns.rows, ns.rowOrder = {}, {}
 ns.windows = {}        -- window id -> live Window object

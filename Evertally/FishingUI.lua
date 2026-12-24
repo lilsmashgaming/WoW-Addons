@@ -53,14 +53,72 @@ local function bar(parent, w, h, color)
     return f
 end
 
+-- clean look: soft grey labels, white numbers, one blue accent, no gold edges
+local MUTED = { 0.56, 0.58, 0.64 }
+local function quiet(card) if card.bar then card.bar:Hide() end return card end
+local function heading(card, text, x, y)
+    local fs = card:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    fs:SetPoint("TOPLEFT", card, "TOPLEFT", x or 16, y or -12)
+    fs:SetText(text:upper())
+    fs:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
+    return fs
+end
+
+-- a flat button with words on it (style "primary" is filled blue, "ghost" is outlined); same methods as iconBtn
+local function flatBtn(parent, label, w, h, style, onClick, title, text)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w, h)
+    local primary = style == "primary"
+    b.edge = solid(b, "BACKGROUND", primary and 0.30 or 0.32, primary and 0.56 or 0.34, primary and 0.86 or 0.40, 1); b.edge:SetAllPoints(b)
+    b.bg = solid(b, "BORDER", primary and 0.20 or 0.09, primary and 0.42 or 0.10, primary and 0.72 or 0.12, 1)
+    b.bg:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1); b.bg:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+    b.hl = solid(b, "ARTWORK", 1, 1, 1, 0); b.hl:SetAllPoints(b.bg)
+    b.icon = b:CreateTexture(nil, "OVERLAY")
+    b.icon:SetSize(h - 12, h - 12); b.icon:SetPoint("LEFT", b, "LEFT", 8, 0)
+    b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93); b.icon:Hide()
+    b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    b.txt:SetPoint("CENTER", b, "CENTER", 0, 0)
+    b.txt:SetText(label)
+    b.title, b.text = title, text
+    function b:SetLabel(t) self.txt:SetText(t) end
+    function b:SetIcon(t)
+        if t then self.icon:SetTexture(t); self.icon:Show(); self.txt:ClearAllPoints(); self.txt:SetPoint("LEFT", self.icon, "RIGHT", 6, 0)
+        else self.icon:Hide(); self.txt:ClearAllPoints(); self.txt:SetPoint("CENTER", self, "CENTER", 0, 0) end
+    end
+    function b:SetTip(t, x) self.title, self.text = t, x end
+    function b:SetActive(on)
+        self.active = on and true or false
+        if primary then return end
+        self.bg:SetColorTexture(on and 0.16 or 0.09, on and 0.30 or 0.10, on and 0.50 or 0.12, 1)
+        self.edge:SetColorTexture(on and 0.42 or 0.32, on and 0.66 or 0.34, on and 0.95 or 0.40, 1)
+        self.txt:SetTextColor(on and 1 or 0.78, on and 1 or 0.80, on and 1 or 0.85)
+    end
+    b:SetScript("OnEnter", function(self)
+        self.hl:SetColorTexture(1, 1, 1, 0.08)
+        if self.title and GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine(self.title, 1, 0.82, 0.3)
+            if self.text and self.text ~= "" then GameTooltip:AddLine(self.text, 0.9, 0.9, 0.9, true) end
+            GameTooltip:Show()
+        end
+    end)
+    b:SetScript("OnLeave", function(self) self.hl:SetColorTexture(1, 1, 1, 0); if GameTooltip then GameTooltip:Hide() end end)
+    b:SetScript("OnClick", function(self, ...) if onClick then onClick(self, ...) end end)
+    if not primary then b:SetActive(false) end
+    return b
+end
+
+-- something with the button methods that is not on screen (old buttons the page still talks to)
+local function stub() local t = {} for _, k in ipairs({ "SetActive", "SetTip", "SetIcon", "SetLabel", "Show", "Hide", "SetShown" }) do t[k] = function() end end return t end
+
 local function tile(parent, x, y, w, h, caption, helpTitle, helpText)
     local H = ns.Hub
-    local c = H.Card(parent, w, h)
+    local c = quiet(H.Card(parent, w, h))
     c:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-    c.cap = H.Text(c, caption, "GameFontNormalSmall", 14, -9, w - 20, WATER)
-    c.val = H.Text(c, "-", "GameFontHighlightLarge", 14, -26, w - 20)
-    bigFont(c.val, 24)
-    c.sub = H.Text(c, "", "GameFontHighlightSmall", 14, -h + 20, w - 20, { 0.7, 0.7, 0.75 })
+    c.cap = heading(c, caption, 16, -12)
+    c.val = H.Text(c, "-", "GameFontHighlightLarge", 16, -30, w - 24)
+    bigFont(c.val, 22)
+    c.sub = H.Text(c, "", "GameFontHighlightSmall", 16, -h + 20, w - 24, MUTED)
     c:EnableMouse(true)
     tip(c, helpTitle, helpText)
     return c
@@ -166,65 +224,85 @@ function M:Build(body)
     body.ui = ui
     local FW = 778
 
-    -- banner ---------------------------------------------------------
-    local ban = H.Card(body, FW, 138)
+    -- hero: who you are as an angler, your skill, and the two things you do here ----------------
+    local ban = H.Card(body, FW, 96)
     ban:SetPoint("TOPLEFT", body, "TOPLEFT", 4, 0)
     ban.bar:SetColorTexture(WATER[1], WATER[2], WATER[3], 1)
     ui.ban = ban
-    local sea = solid(ban, "BACKGROUND", 0.10, 0.20, 0.34, 0.35)         -- a faint tide across the banner
-    sea:SetPoint("BOTTOMLEFT", ban, "BOTTOMLEFT", 4, 4); sea:SetPoint("BOTTOMRIGHT", ban, "BOTTOMRIGHT", -4, 4); sea:SetHeight(34)
-    local crestEdge = solid(ban, "ARTWORK", 0.40, 0.62, 0.85, 1)
-    crestEdge:SetSize(86, 86); crestEdge:SetPoint("TOPLEFT", ban, "TOPLEFT", 20, -26)
-    local crestIn = solid(ban, "ARTWORK", 0.02, 0.05, 0.09, 1)
-    crestIn:SetSize(82, 82); crestIn:SetPoint("CENTER", crestEdge, "CENTER", 0, 0)
+    local crestEdge = CreateFrame("Frame", nil, ban)
+    crestEdge:SetSize(52, 52); crestEdge:SetPoint("TOPLEFT", ban, "TOPLEFT", 20, -22)
     ui.crest = ban:CreateTexture(nil, "OVERLAY")
-    ui.crest:SetSize(70, 70); ui.crest:SetPoint("CENTER", crestEdge, "CENTER", 0, 0)
+    ui.crest:SetSize(52, 52); ui.crest:SetPoint("CENTER", crestEdge, "CENTER", 0, 0)
     ui.crest:SetTexture("Interface\\Icons\\Trade_Fishing"); ui.crest:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    ui.kicker = H.Text(ban, "Fishing journal", "GameFontNormal", 128, -14, 400, WATER)
-    ui.title = H.Text(ban, "Landlubber", "GameFontHighlightLarge", 128, -32, 420)
-    bigFont(ui.title, 26)
-    ui.sub = H.Text(ban, "", "GameFontHighlightSmall", 128, -62, 440, { 0.7, 0.7, 0.75 })
-    ui.skillBar = bar(ban, 300, 18)
-    ui.skillBar:SetPoint("TOPLEFT", ban, "TOPLEFT", 128, -82)
+    ui.kicker = H.Text(ban, "", "GameFontNormalSmall", 88, -18, 10)
+    ui.title = H.Text(ban, "Landlubber", "GameFontHighlightLarge", 88, -16, 380)
+    bigFont(ui.title, 22)
+    ui.sub = H.Text(ban, "", "GameFontHighlightSmall", 88, -42, 400, MUTED)
+    ui.sub:SetWordWrap(false)
+    ui.skillBar = bar(ban, 300, 14)
+    ui.skillBar:SetPoint("TOPLEFT", ban, "TOPLEFT", 88, -64)
     ui.skillBar:EnableMouse(true)
     tip(ui.skillBar, "Fishing skill", "Your Fishing skill as the game lists it (open the skills list once if it shows nothing).")
-    ui.medalBar = bar(ban, 300, 8, ACCENT)
-    ui.medalBar:SetPoint("TOPLEFT", ban, "TOPLEFT", 128, -110)
+    ui.skillTxt = H.Text(ban, "", "GameFontHighlightSmall", 398, -65, 220, MUTED)
+    ui.skillTxt:SetWordWrap(false)
+
+    -- the main button: go fishing (pole on) / done fishing (gear back)
+    ui.swap = flatBtn(ban, "Go fishing", 150, 32, "primary", function() M:Swap() end, "Go fishing", "")
+    ui.swap:SetPoint("TOPRIGHT", ban, "TOPRIGHT", -18, -18)
+    -- set up: the pole, the gear set, the macro and the tracker, each spelled out
+    ui.setup = flatBtn(ban, "Set up", 72, 24, "ghost", function(self)
+        local items = {
+            { text = "Use the pole on my cursor", hint = "pick it up in your bags first", onClick = function()
+                local ok, msg = M:PickPoleFromCursor(); M.Say(msg); M:PaintPoleSlot(); if ns.Hub then ns.Hub:RefreshPage() end end },
+            { text = "Save what I wear as my fishing gear", hint = "pole and fishing gear on first", onClick = function()
+                local ok, msg = M:SaveSet(); M.Say(msg); if ns.Hub then ns.Hub:RefreshPage() end end },
+            { text = "Get the Fishing macro for my action bar", hint = "one key: gear on, then cast", onClick = function() local ok, msg = M:MakeMacro(); M.Say(msg) end },
+            { text = (M:TrackerShown() and "Close" or "Open") .. " the catch tracker window", onClick = function()
+                if M:TrackerShown() then M:CloseTracker() else M:OpenTracker() end; if ns.Hub then ns.Hub:RefreshPage() end end },
+        }
+        if ns.Menu and ns.Menu.Open then ns.Menu:Open(self, items) end
+    end, "Set up fishing", "Pick your pole, save your fishing gear, get the one-key Fishing macro, or open the small catch tracker window.")
+    ui.setup:SetPoint("TOPRIGHT", ui.swap, "BOTTOMRIGHT", 0, -8)
+    -- the pole in use, with its icon: hover says how to change it
+    ui.poleSlot = CreateFrame("Button", nil, ban)
+    ui.poleSlot:SetSize(20, 20)
+    ui.poleSlot:SetPoint("RIGHT", ui.setup, "LEFT", -8, 0)
+    ui.poleSlot.icon = ui.poleSlot:CreateTexture(nil, "ARTWORK"); ui.poleSlot.icon:SetAllPoints(ui.poleSlot)
+    ui.poleSlot.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    ui.poleSlot:SetScript("OnClick", function()
+        local ok, msg = M:PickPoleFromCursor(); M.Say(msg); M:PaintPoleSlot(); if ns.Hub then ns.Hub:RefreshPage() end
+    end)
+    ui.poleSlot:SetScript("OnEnter", function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine(self.title or "Your fishing pole", 1, 0.82, 0.3)
+            GameTooltip:AddLine(self.text or "", 0.9, 0.9, 0.9, true)
+            GameTooltip:Show()
+        end
+    end)
+    ui.poleSlot:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    function ui.poleSlot:SetIcon(t) self.icon:SetTexture(t) end
+    function ui.poleSlot:SetTip(t, x) self.title, self.text = t, x end
+    M.poleBtn = ui.poleSlot
+    ui.setTxt = H.Text(ban, "", "GameFontHighlightSmall", 10, -10, 220, MUTED)
+    ui.setTxt:ClearAllPoints(); ui.setTxt:SetPoint("RIGHT", ui.poleSlot, "LEFT", -6, 0)
+    ui.setTxt:SetJustifyH("RIGHT"); ui.setTxt:SetWordWrap(false)
+    -- the old buttons still get talked to by Paint; they live in the Set up menu now
+    ui.macro, ui.save, ui.track, ui.pole = stub(), stub(), stub(), stub()
+
+    -- tabs ------------------------------------------------------------
+    ui.tabJ = flatBtn(body, "Overview", 96, 26, "ghost", function() M:ShowView("journal") end)
+    ui.tabJ:SetPoint("TOPLEFT", body, "TOPLEFT", 4, -106)
+    ui.tabH = flatBtn(body, "Places", 96, 26, "ghost", function() M:ShowView("holes") end)
+    ui.tabH:SetPoint("LEFT", ui.tabJ, "RIGHT", 6, 0)
+    ui.tabR = flatBtn(body, "Records", 96, 26, "ghost", function() M:ShowView("records") end)
+    ui.tabR:SetPoint("LEFT", ui.tabH, "RIGHT", 6, 0)
+    ui.medalTxt = H.Text(body, "", "GameFontHighlightSmall", 10, -10, 260, MUTED)
+    ui.medalTxt:ClearAllPoints(); ui.medalTxt:SetPoint("RIGHT", body, "TOPRIGHT", -4, -119); ui.medalTxt:SetJustifyH("RIGHT")
+    ui.medalBar = bar(body, 140, 6, ACCENT)
+    ui.medalBar:SetPoint("RIGHT", ui.medalTxt, "LEFT", -10, 0)
     ui.medalBar:EnableMouse(true)
     tip(ui.medalBar, "Next medal", "Medals are earned for the total number of fish you catch. This bar fills toward the next one.")
-    ui.medalTxt = H.Text(ban, "", "GameFontHighlightSmall", 436, -108, 200, { 0.75, 0.75, 0.8 })
-
-    -- right side: icon buttons (the words are in their tooltips)
-    local IC = "Interface\\Icons\\"
-    ui.macro = iconBtn(ban, IC .. "INV_Misc_Note_01", 34, function()
-        local ok, msg = M:MakeMacro()
-        M.Say(msg)
-    end, "The fishing macro", "Creates a macro called Fishing and puts it on your cursor: click an action bar slot to drop it there. One press equips your fishing pole, the next casts Fishing. While the Fishing Hole tracker is open, Space does the same, and with your line out it tries to hook the fish. Each press is your own key press. Details in Settings > Fishing.")
-    ui.pole = iconBtn(ban, IC .. "INV_Misc_QuestionMark", 34, function()
-        local ok, msg = M:PickPoleFromCursor()
-        M.Say(msg)
-        M:PaintPoleSlot()
-        if ns.Hub then ns.Hub:RefreshPage() end
-    end, "Your fishing pole", "")
-    M.poleBtn = ui.pole
-    ui.swap = iconBtn(ban, IC .. "INV_Fishingpole_02", 34, function() M:Swap() end, "Equip fishing gear", "")
-    ui.save = iconBtn(ban, IC .. "INV_Misc_Gear_01", 34, function()
-        local ok, msg = M:SaveSet()
-        M.Say(msg)
-        if ns.Hub then ns.Hub:RefreshPage() end
-    end, "Save worn gear as your fishing gear", "Put on your fishing pole and any fishing gear, then press this. Evertally remembers the pole and anything with 'Fish' in its name. After that, one click puts it on and brings your normal weapons back. Gear cannot be changed in combat; that is the game's rule.")
-    ui.track = iconBtn(ban, IC .. "INV_Misc_Spyglass_03", 34, function() if M:TrackerShown() then M:CloseTracker() else M:OpenTracker() end end,
-        "Fishing Hole tracker", "A small window that lists what you catch on this trip with its icon, name and what it sells for. Close it yourself when you are done. It also closes when you take your pole off, and when combat starts (both can be turned off in Settings).")
-    ui.tabJ = iconBtn(ban, IC .. "INV_Misc_Book_09", 34, function() M:ShowView("journal") end, "Journal", "Your catches, what they are worth, the last two weeks and your medals.")
-    ui.tabH = iconBtn(ban, IC .. "INV_Misc_Map02", 34, function() M:ShowView("holes") end, "Fishing holes", "Your top ten fishing holes with what each one gave, and your catches by zone.")
-    local x = -16
-    for _, b in ipairs({ ui.tabH, ui.tabJ }) do b:SetPoint("TOPRIGHT", ban, "TOPRIGHT", x, -16); x = x - 40 end
-    x = x - 14
-    for _, b in ipairs({ ui.track, ui.save, ui.swap, ui.macro, ui.pole }) do b:SetPoint("TOPRIGHT", ban, "TOPRIGHT", x, -16); x = x - 40 end
-    ui.setTxt = H.Text(ban, "", "GameFontHighlightSmall", 560, -92, 200, { 0.7, 0.7, 0.75 })
-    ui.setTxt:SetJustifyH("RIGHT"); ui.setTxt:SetWidth(300)
-    ui.setTxt:ClearAllPoints(); ui.setTxt:SetPoint("TOPRIGHT", ban, "TOPRIGHT", -16, -64); ui.setTxt:SetHeight(12)
-    ui.setTxt:SetWordWrap(false)
 
     local jr = CreateFrame("Frame", nil, body)
     jr:SetAllPoints(body)
@@ -233,37 +311,39 @@ function M:Build(body)
     hv:SetAllPoints(body)
     hv:Hide()
     ui.hv = hv
+    local rv = CreateFrame("Frame", nil, body)
+    rv:SetAllPoints(body)
+    rv:Hide()
+    ui.rv = rv
 
     -- tiles ----------------------------------------------------------
     local tw = floor((FW - 24) / 4)
-    ui.t1 = tile(jr, 4, -148, tw, 82, "Fish caught", "Fish caught", "Everything pulled out of the water. The big number is this session (it carries over a /reload and only starts over after 30 minutes without fishing); today (since midnight) and all time are underneath.")
-    ui.t2 = tile(jr, 4 + (tw + 8), -148, tw, 82, "Worth", "What the catch is worth", "Each catch is priced at the vendor price or your last Ledger scan after the cut, whichever pays more. Scan the auction house to price your fish.")
-    ui.t3 = tile(jr, 4 + (tw + 8) * 2, -148, tw, 82, "Gold per hour", "Gold per hour fishing", "Worth divided by the time you actually spent fishing (gaps longer than a minute and a half between casts are not counted).")
-    ui.t4 = tile(jr, 4 + (tw + 8) * 3, -148, tw, 82, "Catch rate", "Catch rate", "Catches per cast. Fish that got away and junk both count as casts, so this is an estimate of your luck.")
+    ui.t1 = tile(jr, 4, -144, tw, 82, "Fish caught", "Fish caught", "Everything pulled out of the water. The big number is this session (it carries over a /reload and only starts over after 30 minutes without fishing); today (since midnight) and all time are underneath.")
+    ui.t2 = tile(jr, 4 + (tw + 8), -144, tw, 82, "Worth", "What the catch is worth", "Each catch is priced at the vendor price or your last Ledger scan after the cut, whichever pays more. Scan the auction house to price your fish.")
+    ui.t3 = tile(jr, 4 + (tw + 8) * 2, -144, tw, 82, "Gold per hour", "Gold per hour fishing", "Worth divided by the time you actually spent fishing (gaps longer than a minute and a half between casts are not counted).")
+    ui.t4 = tile(jr, 4 + (tw + 8) * 3, -144, tw, 82, "Catch rate", "Catch rate", "Catches per cast this session (all time underneath). A cast where the fish got away counts as a cast with no catch; a low rate in one place usually means your skill is low for that water.")
 
     -- recent catches -------------------------------------------------
-    local rc = H.Card(jr, 384, 150)
-    rc:SetPoint("TOPLEFT", jr, "TOPLEFT", 4, -240)
-    rc.bar:SetColorTexture(WATER[1], WATER[2], WATER[3], 1)
-    H.Text(rc, "Latest catches", "GameFontNormal", 14, -9, 300, WATER)
-    ui.recent = makeRows(rc, 6, 14, -28, 356, 17)
-    ui.recentNote = H.Text(rc, "", "GameFontHighlightSmall", 14, -132, 356, { 0.6, 0.6, 0.66 })
+    local rc = quiet(H.Card(jr, 384, 238))
+    rc:SetPoint("TOPLEFT", jr, "TOPLEFT", 4, -236)
+    heading(rc, "Latest catches")
+    ui.recent = makeRows(rc, 8, 16, -34, 352, 22)
+    ui.recentNote = H.Text(rc, "", "GameFontHighlightSmall", 16, -214, 352, MUTED)
 
     -- chart ----------------------------------------------------------
-    local cc = H.Card(jr, 386, 150)
-    cc:SetPoint("TOPLEFT", jr, "TOPLEFT", 396, -240)
-    cc.bar:SetColorTexture(WATER[1], WATER[2], WATER[3], 1)
-    H.Text(cc, "Fish per day", "GameFontNormal", 14, -9, 200, WATER)
-    ui.chartNote = H.Text(cc, "", "GameFontHighlightSmall", 150, -10, 226, { 0.6, 0.6, 0.66 })
+    local cc = quiet(H.Card(jr, 386, 238))
+    cc:SetPoint("TOPLEFT", jr, "TOPLEFT", 396, -236)
+    heading(cc, "Fish per day")
+    ui.chartNote = H.Text(cc, "", "GameFontHighlightSmall", 150, -12, 222, MUTED)
     ui.chartNote:SetJustifyH("RIGHT")
     ui.bars, ui.barLbl = {}, {}
     for i = 1, 14 do
         local b = CreateFrame("Frame", nil, cc)
-        b:SetSize(22, 96)
-        b:SetPoint("BOTTOMLEFT", cc, "BOTTOMLEFT", 14 + (i - 1) * 26.5, 26)
+        b:SetSize(20, 160)
+        b:SetPoint("BOTTOMLEFT", cc, "BOTTOMLEFT", 16 + (i - 1) * 26.4, 28)
         b.fill = solid(b, "ARTWORK", WATER[1], WATER[2], WATER[3], 0.95)
         b.fill:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0); b.fill:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); b.fill:SetHeight(1)
-        b.base = solid(b, "BACKGROUND", 1, 1, 1, 0.05); b.base:SetAllPoints(b)
+        b.base = solid(b, "BACKGROUND", 1, 1, 1, 0.03); b.base:SetAllPoints(b)
         b.num = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.num:SetPoint("BOTTOM", b.fill, "TOP", 0, 1)
         b:EnableMouse(true)
@@ -276,23 +356,25 @@ function M:Build(body)
 
     -- bottom row: top catches, spots, medals --------------------------
     local cw3 = floor((FW - 16) / 3)
-    local top = H.Card(jr, cw3, 134)
-    top:SetPoint("TOPLEFT", jr, "TOPLEFT", 4, -400)
-    H.Text(top, "Most caught", "GameFontNormal", 14, -9, 200, WATER)
-    ui.top = makeRows(top, 5, 14, -28, cw3 - 28, 19)
-    local spots = H.Card(jr, cw3, 134)
-    spots:SetPoint("TOPLEFT", jr, "TOPLEFT", 4 + cw3 + 8, -400)
-    H.Text(spots, "Best places", "GameFontNormal", 14, -9, 200, WATER)
-    ui.spots = makeRows(spots, 5, 14, -28, cw3 - 28, 19)
-    local med = H.Card(jr, cw3, 134)
-    med:SetPoint("TOPLEFT", jr, "TOPLEFT", 4 + (cw3 + 8) * 2, -400)
-    H.Text(med, "Medals and records", "GameFontNormal", 14, -9, 220, WATER)
+    local top = quiet(H.Card(rv, cw3, 252))
+    top:SetPoint("TOPLEFT", rv, "TOPLEFT", 4, -144)
+    heading(top, "Most caught")
+    ui.top = makeRows(top, 10, 16, -34, cw3 - 32, 21)
+    local spots = quiet(H.Card(rv, cw3, 252))
+    spots:SetPoint("TOPLEFT", rv, "TOPLEFT", 4 + cw3 + 8, -144)
+    heading(spots, "Best places")
+    ui.spotsNote = H.Text(spots, "gold per hour", "GameFontHighlightSmall", cw3 - 116, -12, 100, MUTED)
+    ui.spotsNote:SetJustifyH("RIGHT")
+    ui.spots = makeRows(spots, 10, 16, -34, cw3 - 32, 21)
+    local med = quiet(H.Card(rv, cw3, 252))
+    med:SetPoint("TOPLEFT", rv, "TOPLEFT", 4 + (cw3 + 8) * 2, -144)
+    heading(med, "Medals and records")
     ui.medals = {}
     local mw = floor((cw3 - 28 - 7 * 3) / 8)
     for i = 1, #M.MILESTONES do
         local c = CreateFrame("Frame", nil, med)
         c:SetSize(mw, 30)
-        c:SetPoint("TOPLEFT", med, "TOPLEFT", 14 + (i - 1) * (mw + 3), -30)
+        c:SetPoint("TOPLEFT", med, "TOPLEFT", 14 + (i - 1) * (mw + 3), -36)
         c.edge = solid(c, "BACKGROUND", 0.42, 0.33, 0.16, 0.9); c.edge:SetAllPoints(c)
         c.fill = solid(c, "BORDER", 0.09, 0.08, 0.07, 1)
         c.fill:SetPoint("TOPLEFT", c, "TOPLEFT", 1, -1); c.fill:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -1, 1)
@@ -304,18 +386,39 @@ function M:Build(body)
         ui.medals[i] = c
     end
     ui.rec = {}
-    for i = 1, 3 do ui.rec[i] = H.Text(med, "", "GameFontHighlightSmall", 14, -68 - (i - 1) * 19, cw3 - 28) end
+    for i = 1, 3 do ui.rec[i] = H.Text(med, "", "GameFontHighlightSmall", 16, -84 - (i - 1) * 24, cw3 - 32) end
+
+    -- skill-up strip: what to do next for the skill, and how this water treats you
+    local sg = quiet(H.Card(jr, FW, 50))
+    sg:SetPoint("TOPLEFT", jr, "TOPLEFT", 4, -484)
+    sg.icon = sg:CreateTexture(nil, "ARTWORK")
+    sg.icon:SetSize(28, 28); sg.icon:SetPoint("LEFT", sg, "LEFT", 14, 0)
+    sg.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_11"); sg.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    ui.guide = H.Text(sg, "", "GameFontHighlightSmall", 52, -11, 500, { 0.9, 0.9, 0.92 })
+    ui.guide2 = H.Text(sg, "", "GameFontHighlightSmall", 52, -28, 500, MUTED)
+    ui.guide:SetWordWrap(false); ui.guide2:SetWordWrap(false)
+    ui.here = H.Text(sg, "", "GameFontHighlight", FW - 230, -11, 216)
+    ui.here:SetJustifyH("RIGHT")
+    ui.here2 = H.Text(sg, "", "GameFontHighlightSmall", FW - 230, -28, 216, MUTED)
+    ui.here2:SetJustifyH("RIGHT")
+    sg:EnableMouse(true)
+    ui.guideCard = sg
 
     -- holes view -------------------------------------------------------
-    local hl = H.Card(hv, 470, 392)
-    hl:SetPoint("TOPLEFT", hv, "TOPLEFT", 4, -148)
-    hl.bar:SetColorTexture(WATER[1], WATER[2], WATER[3], 1)
-    H.Text(hl, "Top ten fishing holes", "GameFontNormal", 14, -9, 260, WATER)
+    local hl = quiet(H.Card(hv, 470, 392))
+    hl:SetPoint("TOPLEFT", hv, "TOPLEFT", 4, -144)
+    heading(hl, "Top ten fishing holes")
     ui.sort = iconBtn(hl, "Interface\\Icons\\INV_Misc_Coin_01", 22, function()
         M.holeSort = (M.holeSort == "fish") and "gold" or "fish"
         M:Paint(body)
     end, "Sorted by gold", "Click to switch between the holes that earned the most gold and the holes that gave the most fish.")
     ui.sort:SetPoint("TOPRIGHT", hl, "TOPRIGHT", -12, -6)
+    ui.mapBtn = flatBtn(hl, "Show on map", 104, 22, "ghost", function()
+        M.db.mapPins = not M.db.mapPins
+        if M.RefreshPins then M:RefreshPins() end
+        M:Paint(body)
+    end, "Holes on the world map", "")
+    ui.mapBtn:SetPoint("RIGHT", ui.sort, "LEFT", -6, 0)
     ui.holes = {}
     for i = 1, 10 do
         local r = CreateFrame("Frame", nil, hl)
@@ -347,12 +450,12 @@ function M:Build(body)
             end
         end)
         r:SetScript("OnLeave", function(self) self.hlt:SetColorTexture(1, 1, 1, 0); if GameTooltip then GameTooltip:Hide() end end)
+        r:SetScript("OnMouseUp", function(self) if self.map and M.OpenMapAt then M:OpenMapAt(self.map) end end)
         ui.holes[i] = r
     end
-    local hz = H.Card(hv, 298, 392)
-    hz:SetPoint("TOPLEFT", hv, "TOPLEFT", 482, -148)
-    hz.bar:SetColorTexture(WATER[1], WATER[2], WATER[3], 1)
-    H.Text(hz, "By zone", "GameFontNormal", 14, -9, 200, WATER)
+    local hz = quiet(H.Card(hv, 298, 392))
+    hz:SetPoint("TOPLEFT", hv, "TOPLEFT", 482, -144)
+    heading(hz, "By zone")
     ui.zones = {}
     for i = 1, 6 do
         local r = CreateFrame("Frame", nil, hz)
@@ -366,6 +469,18 @@ function M:Build(body)
         r.fish:SetPoint("TOPLEFT", r, "TOPLEFT", 2, -18); r.fish:SetWidth(268); r.fish:SetJustifyH("LEFT")
         r.top = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.top:SetPoint("TOPLEFT", r, "TOPLEFT", 2, -33); r.top:SetWidth(268); r.top:SetJustifyH("LEFT"); r.top:SetWordWrap(false)
+        r.hlt = solid(r, "BACKGROUND", 1, 1, 1, 0); r.hlt:SetAllPoints(r)
+        r:EnableMouse(true)
+        r:SetScript("OnEnter", function(self)
+            self.hlt:SetColorTexture(1, 1, 1, 0.06)
+            if self.tipText and GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(self.tipTitle or "", 1, 0.82, 0.3)
+                for _, l in ipairs(self.tipText) do GameTooltip:AddLine(l, 0.9, 0.9, 0.9, true) end
+                GameTooltip:Show()
+            end
+        end)
+        r:SetScript("OnLeave", function(self) self.hlt:SetColorTexture(1, 1, 1, 0); if GameTooltip then GameTooltip:Hide() end end)
         r.line = solid(r, "ARTWORK", 1, 1, 1, 0.06)
         r.line:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0); r.line:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", 0, 0); r.line:SetHeight(1)
         ui.zones[i] = r
@@ -383,8 +498,9 @@ function M:ShowView(v)
     self.view = v
     local body = self.page
     if not (body and body.ui) then return end
-    body.ui.jr:SetShown(v ~= "holes")
+    body.ui.jr:SetShown(v ~= "holes" and v ~= "records")
     body.ui.hv:SetShown(v == "holes")
+    body.ui.rv:SetShown(v == "records")
     self:Paint(body)
 end
 
@@ -400,6 +516,25 @@ local function topItemsText(items, f, n)
     return out, list
 end
 
+-- a zone's tooltip: money per hour, totals, and each of its best catches with where it sells best
+function M:ZoneTip(zr, gph, est)
+    local f = self:Data()
+    local out = {}
+    out[#out + 1] = gph and (((est and "About " or "") .. money(gph) .. " an hour") .. (est and " (estimated from your casts here)" or "")) or "Not enough time here yet for gold per hour"
+    out[#out + 1] = ("%s fish from %s casts, %s in all"):format(int(zr.catches or 0), int(zr.casts or 0), money(zr.copper or 0))
+    local _, list = topItemsText(zr.items, f, 5)
+    if list and #list > 0 then
+        out[#out + 1] = " "
+        out[#out + 1] = "|cffe8b34fBest catches here, and where to sell|r"
+        for i = 1, min(5, #list) do
+            local id = list[i][1]
+            local rec = f.items[id]
+            out[#out + 1] = qname(rec, id) .. " x" .. list[i][2] .. "  |cff9a9aa5" .. self:SellTip(id, rec and rec.name) .. "|r"
+        end
+    end
+    return out
+end
+
 function M:PaintHoles(body)
     local ui = body.ui
     local f = self:Data()
@@ -411,6 +546,10 @@ function M:PaintHoles(body)
         if x ~= y then return x > y end
         return (a.t or 0) > (b.t or 0)
     end)
+    ui.mapBtn:SetActive(self.db.mapPins and true or false)
+    ui.mapBtn:SetLabel(self.db.mapPins and "On the map" or "Show on map")
+    ui.mapBtn:SetTip(self.db.mapPins and "Holes shown on the world map" or "Holes hidden on the world map",
+        "Your fishing holes as fish marks on the world map (open it with M); hover one for what it gave you. Click to " .. (self.db.mapPins and "hide" or "show") .. " them. Click a hole in this list to open the map there.")
     ui.sort:SetIcon(byFish and "Interface\\Icons\\INV_Misc_Fish_02" or "Interface\\Icons\\INV_Misc_Coin_01")
     ui.sort:SetTip(byFish and "Sorted by fish caught" or "Sorted by gold earned", "Click to switch between the holes that earned the most gold and the holes that gave the most fish.")
     for i, r in ipairs(ui.holes) do
@@ -428,49 +567,97 @@ function M:PaintHoles(body)
                 r.icon:Hide(); r.sub:SetText("|cff8a8a94last " .. ago(sp.t) .. "|r")
             end
             local lines = topItemsText(sp.items, f, 6)
-            r.tipTitle, r.tipText = self:HoleName(sp), lines
+            r.tipTitle, r.tipText, r.map = self:HoleName(sp), lines, sp.map
             if sp.zone then table.insert(r.tipText, 1, "|cff8a8a94" .. sp.zone .. "|r") end
+            r.tipText[#r.tipText + 1] = "|cff6fb7ffClick to see it on the world map.|r"
         else
-            r:SetShown(i == 1)
+            r:SetShown(i == 1); r.map = nil
             r.icon:Hide(); r.name:SetText(i == 1 and "|cff8a8a94No holes yet. Go fishing!|r" or ""); r.sub:SetText(""); r.gold:SetText(""); r.fish:SetText(""); r.tipText = nil
         end
     end
     local zl = {}
     for z, rec in pairs(f.zones) do if (rec.catches or 0) > 0 then zl[#zl + 1] = { z, rec } end end
-    table.sort(zl, function(a, b) if a[2].copper ~= b[2].copper then return a[2].copper > b[2].copper end return a[1] < b[1] end)
+    for _, e in ipairs(zl) do e.gph, e.est = self:ZoneRate(e[2]) end
+    table.sort(zl, function(a, b) if (a.gph or -1) ~= (b.gph or -1) then return (a.gph or -1) > (b.gph or -1) end return a[1] < b[1] end)
     for i, r in ipairs(ui.zones) do
         local e = zl[i]
         if e then
             r:Show()
             r.name:SetText("|cffd8d8e0" .. e[1] .. "|r")
-            r.gold:SetText(money(e[2].copper))
+            r.gold:SetText(e.gph and ((e.est and "~" or "") .. money(e.gph) .. "|cff8a8a94/h|r") or money(e[2].copper))
+            r.tipTitle, r.tipText = e[1], self:ZoneTip(e[2], e.gph, e.est)
             r.fish:SetText(("%s fish  |cff8a8a94%s casts%s|r"):format(int(e[2].catches), int(e[2].casts or 0),
                 (e[2].casts or 0) > 0 and (", " .. floor(e[2].catches / e[2].casts * 100 + 0.5) .. "% rate") or ""))
             local lines = topItemsText(e[2].items, f, 3)
             r.top:SetText(#lines > 0 and ("Top: " .. table.concat(lines, ", ")) or "")
         else
             r:SetShown(i == 1)
-            r.name:SetText(i == 1 and "|cff8a8a94Zones fill in as you fish|r" or ""); r.gold:SetText(""); r.fish:SetText(""); r.top:SetText("")
+            r.name:SetText(i == 1 and "|cff8a8a94Zones fill in as you fish|r" or ""); r.gold:SetText(""); r.fish:SetText(""); r.top:SetText(""); r.tipText = nil
         end
     end
+end
+
+-- the skill-up line in the banner and the strip under the journal
+function M:PaintGuide(ui)
+    local g = self:SkillGuide()
+    if not g then
+        ui.skillTxt:SetText("")
+        if ui.guide then ui.guide:SetText("|cff8a8a94Open your skills list once so Evertally can read your Fishing skill.|r"); ui.guide2:SetText(""); ui.here:SetText(""); ui.here2:SetText("") end
+        return
+    end
+    local bits = {}
+    if g.toCap > 0 then
+        if g.perPoint then bits[#bits + 1] = ("~%s casts a point"):format(g.perPoint >= 10 and floor(g.perPoint + 0.5) or (floor(g.perPoint * 10 + 0.5) / 10)) end
+        bits[#bits + 1] = ("%d to %d"):format(g.toCap, g.max)
+        if g.castsToCap then bits[#bits + 1] = ("about %s casts"):format(int(g.castsToCap)) end
+    else
+        bits[#bits + 1] = (g.max >= 300) and "maxed" or ("at the cap of " .. g.max)
+    end
+    ui.skillTxt:SetText(table.concat(bits, "  |cff5a5a62|||r  "))
+    local tipLines = { ("Fishing %d of %d."):format(g.rank, g.max) }
+    if g.perPoint then tipLines[#tipLines + 1] = ("Lately about %s casts per skill point (from your last few rises)."):format(floor(g.perPoint * 10 + 0.5) / 10)
+    else tipLines[#tipLines + 1] = "Casts per point shows after your skill has gone up a couple of times." end
+    if g.step then tipLines[#tipLines + 1] = g.step end
+    tip(ui.skillBar, "Fishing skill", table.concat(tipLines, "\n\n"))
+    if not ui.guide then return end
+    if g.step and (g.toCap <= 10 or g.toCap == 0) then
+        ui.guide:SetText("|cffffd24aNext step:|r " .. g.step)
+    elseif g.step then
+        ui.guide:SetText(("|cffe8b34fSkill-up:|r %d points to the cap of %d%s."):format(g.toCap, g.max, g.castsToCap and (", about " .. int(g.castsToCap) .. " casts at your pace") or ""))
+    else
+        ui.guide:SetText("|cffe8b34fSkill-up:|r " .. ((g.max >= 300 and g.rank >= 300) and "Fishing is maxed." or ("%d points to %d."):format(g.toCap, g.max)))
+    end
+    ui.guide2:SetText((g.step and g.toCap > 10) and ("At the cap: " .. g.step) or (g.hereTip or "Points come from catches, so fish where your casts land the most."))
+    if g.zone then
+        local col = g.hereRate >= 60 and "|cff73d98c" or (g.hereRate >= 45 and "|cffe8c050" or "|cffe0705a")
+        ui.here:SetText(("%s%d%%|r of casts land a catch"):format(col, g.hereRate))
+        ui.here2:SetText(("in %s (%s casts)"):format(g.zone, int(g.hereCasts)))
+    else
+        ui.here:SetText(""); ui.here2:SetText("|cff8a8a94Catch rate for this zone after 15 casts|r")
+    end
+    local full = { ui.guide:GetText() or "", ui.guide2:GetText() or "" }
+    if g.hereTip then full[#full + 1] = g.hereTip end
+    tip(ui.guideCard, "Skill-up guide", table.concat(full, "\n\n"))
 end
 
 function M:Paint(body)
     local ui = body.ui
     self:PaintPoleSlot()
     if not ui then return end
-    if self.view == "holes" then ui.jr:Hide(); ui.hv:Show() else ui.jr:Show(); ui.hv:Hide() end
-    ui.tabJ:SetActive(self.view ~= "holes"); ui.tabH:SetActive(self.view == "holes")
+    local v = self.view
+    ui.jr:SetShown(v ~= "holes" and v ~= "records"); ui.hv:SetShown(v == "holes"); ui.rv:SetShown(v == "records")
+    ui.tabJ:SetActive(v ~= "holes" and v ~= "records"); ui.tabH:SetActive(v == "holes"); ui.tabR:SetActive(v == "records")
     ui.track:SetActive(self:TrackerShown())
     local f = self:Data()
     if not f then return end
     local s = self.session or { casts = 0, catches = 0, copper = 0, seconds = 0 }
     local title, nxt, c = self:Title()
     ui.title:SetText(title)
-    ui.title:SetTextColor(0.75, 0.88, 1)
-    ui.sub:SetText(("%s fish caught in all  |  %s casts seen  |  %s"):format(int(c), int(f.total.casts), self.enabled and "journal is recording" or "|cffff8060module is OFF - turn it on in Settings|r"))
+    ui.title:SetTextColor(1, 1, 1)
+    ui.sub:SetText(self.enabled and ("%s fish caught  ·  %s casts"):format(int(c), int(f.total.casts)) or "|cffff8060The fishing journal is off. Turn it on in Settings.|r")
     local sk = self:Skill()
     if sk and sk.max > 0 then ui.skillBar.set(sk.rank / sk.max, ("Fishing %d / %d"):format(sk.rank, sk.max)) else ui.skillBar.set(0, "Fishing skill: not read yet") end
+    self:PaintGuide(ui)
     if nxt then
         local prev = 0
         for _, m in ipairs(self.MILESTONES) do if m[1] < nxt[1] and c >= m[1] then prev = m[1] end end
@@ -483,13 +670,15 @@ function M:Paint(body)
     -- gear buttons
     local wearing = self:Wearing()
     local g = self:GearRec()
-    ui.swap:SetActive(wearing and true or false)
-    ui.swap:SetTip(wearing and "Put your normal gear back" or "Equip fishing gear",
+    ui.swap:SetLabel(wearing and "Done fishing" or "Go fishing")
+    ui.swap:SetTip(wearing and "Done fishing" or "Go fishing",
         wearing and "Puts back the weapons and gear the swap replaced. Out of combat only." or "Puts on your saved fishing pole and fishing gear, and remembers what it replaced so one more click brings it back. If you have not saved a set yet, it uses the first fishing pole in your bags. Out of combat only.")
     local names = {}
     for _, id in pairs(g.set) do local ok, n = pcall(function() return C_Item.GetItemInfo(id) end); names[#names + 1] = ok and n or ("item " .. id) end
     table.sort(names)
-    ui.setTxt:SetText((wearing and "|cff6fb7ffFishing gear on|r  " or "") .. (#names > 0 and ("|cff8a8a94Saved: " .. table.concat(names, ", ") .. "|r") or "|cff8a8a94No fishing gear saved yet|r"))
+    local poleId = self:PoleId()
+    local poleName = poleId and select(2, pcall(function() return C_Item.GetItemInfo(poleId) end))
+    ui.setTxt:SetText(type(poleName) == "string" and poleName or "|cffe0705aNo fishing pole found|r")
 
     -- tiles
     local td = f.days[dateOf("%Y-%m-%d", nowT0())]
@@ -500,8 +689,14 @@ function M:Paint(body)
     local hrs = s.seconds / 3600
     ui.t3.val:SetText(hrs > 0.01 and money(floor(s.copper / hrs)) or "-")
     ui.t3.sub:SetText(hrs > 0.01 and ("%d min fishing this session"):format(floor(s.seconds / 60)) or "starts after a few casts")
-    ui.t4.val:SetText(f.total.casts > 0 and (floor(f.total.catches / f.total.casts * 100 + 0.5) .. "%") or "-")
-    ui.t4.sub:SetText(int(f.total.casts) .. " casts in all")
+    local allRate = f.total.casts > 0 and min(100, floor(f.total.catches / f.total.casts * 100 + 0.5)) or nil
+    if s.casts >= 5 then
+        ui.t4.val:SetText(min(100, floor(s.catches / s.casts * 100 + 0.5)) .. "%")
+        ui.t4.sub:SetText(("all time %s  |  %s casts"):format(allRate and (allRate .. "%") or "-", int(f.total.casts)))
+    else
+        ui.t4.val:SetText(allRate and (allRate .. "%") or "-")
+        ui.t4.sub:SetText(("all time  |  %s casts"):format(int(f.total.casts)))
+    end
 
     -- recent
     for i, r in ipairs(ui.recent) do
@@ -531,7 +726,7 @@ function M:Paint(body)
     end
     for i, p in ipairs(series) do
         local b = ui.bars[i]
-        b.fill:SetHeight(max(1, (p[2] / topv) * 90))
+        b.fill:SetHeight(max(1, (p[2] / topv) * 140))
         b.fill:SetAlpha(p[2] > 0 and 0.95 or 0.2)
         b.num:SetText(p[2] > 0 and p[2] or "")
         ui.barLbl[i]:SetText(p[1])
@@ -555,16 +750,21 @@ function M:Paint(body)
         end
     end
     local zl = {}
-    for z, rec in pairs(f.zones) do if rec.catches > 0 then zl[#zl + 1] = { z, rec } end end
-    table.sort(zl, function(a, b) if a[2].copper ~= b[2].copper then return a[2].copper > b[2].copper end return a[1] < b[1] end)
+    for z, rec in pairs(f.zones) do
+        if rec.catches > 0 and (rec.casts or 0) >= 10 then
+            local gph, est = self:ZoneRate(rec)
+            zl[#zl + 1] = { z, rec, gph = gph, est = est }
+        end
+    end
+    table.sort(zl, function(a, b) if (a.gph or -1) ~= (b.gph or -1) then return (a.gph or -1) > (b.gph or -1) end return a[1] < b[1] end)
     for i, r in ipairs(ui.spots) do
         local e = zl[i]
         r.itemId = nil
         if e then
             r.icon:SetTexture("Interface\\Icons\\INV_Misc_Map02"); r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93); r.icon:Show()
             r.left:SetText("|cffd8d8e0" .. e[1] .. "|r")
-            r.right:SetText(int(e[2].catches) .. " fish  |cff8a8a94" .. money(e[2].copper) .. "|r")
-            r.tipTitle, r.tipText = e[1], ("%d casts, %d fish, %s. Rate %d%%."):format(e[2].casts or 0, e[2].catches, money(e[2].copper), (e[2].casts or 0) > 0 and floor(e[2].catches / e[2].casts * 100 + 0.5) or 0)
+            r.right:SetText(e.gph and ((e.est and "~" or "") .. money(e.gph) .. "|cff8a8a94/h|r") or (int(e[2].catches) .. " fish"))
+            r.tipTitle, r.tipText = e[1], table.concat(self:ZoneTip(e[2], e.gph, e.est), "\n")
         else
             r.icon:Hide(); r.left:SetText(i == 1 and "|cff8a8a94Places appear here|r" or ""); r.right:SetText(""); r.tipText = nil
         end
@@ -585,7 +785,7 @@ function M:Paint(body)
     local nspots = 0
     for _ in pairs(f.spots) do nspots = nspots + 1 end
     ui.rec[3]:SetText("|cff6fb7ffHoles remembered|r   " .. nspots)
-    if self.view == "holes" then self:PaintHoles(body) end
+    if v == "holes" then self:PaintHoles(body) end
 end
 
 function M.Page()

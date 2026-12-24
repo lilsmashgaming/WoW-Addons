@@ -27,6 +27,7 @@ local function D()
     d.bn = d.bn or {}             -- battleTag -> { account, chars = { "Name-Realm" -> { name, realm, faction, class, level, t } } }
     d.recent = d.recent or {}     -- list of names, newest first
     d.fav = d.fav or {}           -- name -> true
+    d.nick = d.nick or {}         -- battleTag -> your own name for that friend
     d.boxes = d.boxes or {}       -- "Name-Realm" -> { t, n, gold, items, soon }
     if d.players == nil then d.players = false end
     return d
@@ -64,6 +65,47 @@ function Mx.NoteMe()
     end
 end
 
+-- the account's last name (this server gives characters one, like "Kaelra Ashvale"): the game's own lines show it,
+-- e.g. "Kaelra Ashvale rolls 44 (1-100)". Learned from those lines, or set by hand (right-click one of your characters).
+function Mx.LearnSurname(text)
+    if type(text) ~= "string" or secret(text) then return end
+    local first = myName():match("^(%S+)")
+    if not first then return end
+    local sur = text:match("%f[%w]" .. first .. " (%u[%a']+)%f[^%a']")
+    if not sur or sur == "rolls" then return end
+    local d = D()
+    local key = myName() .. "-" .. myRealm()
+    if d.chars[key] then d.chars[key].full = first .. " " .. sur end
+    if not d.surnameSet then d.surname = sur end
+end
+
+function Mx.SeedSurname()
+    local d = D()
+    if d.surname then return end
+    if _G.UnitPVPName then local ok, n = pcall(UnitPVPName, "player"); if ok then Mx.LearnSurname(n) end end
+    local roll = ns.db and ns.db.roll
+    for _, line in ipairs((roll and roll.diag) or {}) do if not d.surname then Mx.LearnSurname(line) end end
+end
+
+StaticPopupDialogs.EVERTALLY_MAIL_SURNAME = {
+    text = "Last name for your characters (mail is sent to the full name, like \"Bank Ashvale\"). Leave empty for none.",
+    button1 = OKAY or "OK", button2 = CANCEL or "Cancel",
+    hasEditBox = true, maxLetters = 24,
+    OnShow = function(self) local eb = self.editBox or self.EditBox; if eb then eb:SetText(D().surname or ""); eb:HighlightText() end end,
+    OnAccept = function(self)
+        local eb = self.editBox or self.EditBox
+        local v = (eb and eb:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local d = D()
+        d.surname = (v ~= "") and v or nil
+        d.surnameSet = true
+        for _, c in pairs(d.chars) do c.full = nil end
+        Mx.Refresh()
+    end,
+    EditBoxOnEnterPressed = function(self) local p = self:GetParent(); if p and p.button1 then p.button1:Click() end end,
+    EditBoxOnEscapePressed = function(self) local p = self:GetParent(); if p then p:Hide() end end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
 -- Battle.net friends: the game only tells addons the character a friend is on right now, so remember each one seen
 function Mx.NoteBN()
     local d = D()
@@ -83,13 +125,15 @@ function Mx.NoteBN()
                     if tag and nm and nm ~= "" then
                         local e = d.bn[tag] or { chars = {} }
                         d.bn[tag] = e
-                        e.account = plain(acc.accountName) or tag:gsub("#%d+$", "")
+                        -- the real name comes as a protected string that only shows right while logged in; keep the tag, look the name up live
+                        e.account = nil
+                        e.short = tag:gsub("#%d+$", "")
                         local cls = plain(ga.className)
                         local file
                         if cls and LOCALIZED_CLASS_NAMES_MALE then
                             for f, l in pairs(LOCALIZED_CLASS_NAMES_MALE) do if l == cls then file = f end end
                         end
-                        e.chars[nm .. "-" .. (rl or "")] = { name = nm, realm = rl, faction = plain(ga.factionName), class = file,
+                        e.chars[nm .. "-" .. (rl or "")] = { name = nm, realm = rl, region = plain(ga.regionID), faction = plain(ga.factionName), class = file,
                             level = plain(ga.characterLevel), t = now(), online = true }
                     end
                 end
@@ -122,19 +166,27 @@ function Mx.BuildList(filter)
     -- my characters (same faction, not this one)
     local mine = {}
     for _, c in pairs(d.chars) do
-        if c.name ~= me and (c.faction == nil or c.faction == fac) then
-            local r = row(c.name, c.realm, c.level and ("level " .. c.level) or "", c.class)
-            if r then mine[#mine + 1] = r end
+        if c.name ~= me and c.name ~= (me:match("^(%S+)") or me) and (c.faction == nil or c.faction == fac) then
+            local full = c.full or (d.surname and (c.name .. " " .. d.surname)) or c.name
+            local r = row(full, c.realm, c.level and ("level " .. c.level) or "", c.class)
+            if r then r.mine = true; mine[#mine + 1] = r end
         end
     end
     table.sort(mine, function(a, b) return a.name < b.name end)
 
-    -- Battle.net friends' characters
+    -- Battle.net friends' characters: only ones mail can reach (your region, your realm or a realm connected to it)
     local bn = {}
-    for _, e in pairs(d.bn) do
+    local live = Mx.LiveBN()
+    local reach = Mx.Realms()
+    local region = _G.GetCurrentRegion and select(2, pcall(GetCurrentRegion))
+    for tag, e in pairs(d.bn) do
+        local who = d.nick[tag] or live[tag] or e.short or tostring(tag):gsub("#%d+$", "")
         for _, c in pairs(e.chars) do
-            if (c.faction == nil or c.faction == fac) then
-                local r = row(c.name, c.realm, (e.account or "Battle.net") .. (c.level and (", " .. c.level) or ""), c.class)
+            local sameRegion = not (c.region and type(region) == "number") or c.region == region
+            local sameRealm = c.realm and reach[(c.realm:gsub("[%s%-']", "")):lower()]
+            if (c.faction == nil or c.faction == fac) and sameRegion and sameRealm then
+                local r = row(c.name, c.realm, who .. (c.level and (", " .. c.level) or ""), c.class)
+                if r then r.tag = tag end
                 if r then bn[#bn + 1] = r end
             end
         end
@@ -202,6 +254,63 @@ function Mx.BuildList(filter)
     add("Guild", rest(gu))
     return out
 end
+
+-- battleTag -> the friend's name as the game shows it right now (their real name for Real ID friends, else their tag)
+-- Works for offline friends too: they stay in the friends list.
+function Mx.LiveBN()
+    local out = {}
+    local B = _G.C_BattleNet
+    if not (B and B.GetFriendAccountInfo and BNGetNumFriends) then return out end
+    local ok, n = pcall(BNGetNumFriends)
+    for i = 1, (ok and tonumber(n)) or 0 do
+        local okA, acc = pcall(B.GetFriendAccountInfo, i)
+        if okA and type(acc) == "table" then
+            local tag = plain(acc.battleTag)
+            if tag then
+                local note = plain(acc.note)
+                out[tag] = (note and note ~= "" and note) or acc.accountName or tag:gsub("#%d+$", "")
+            end
+        end
+    end
+    return out
+end
+
+-- realms mail can reach from here: your own and the ones connected to it (names without spaces, dashes or apostrophes, lower case)
+function Mx.Realms()
+    local t = {}
+    local function add(r) if type(r) == "string" and r ~= "" then t[(r:gsub("[%s%-']", "")):lower()] = true end end
+    add(myRealm())
+    if _G.GetNormalizedRealmName then add(select(2, pcall(GetNormalizedRealmName))) end
+    if _G.GetAutoCompleteRealms then
+        local ok, list = pcall(GetAutoCompleteRealms)
+        if ok and type(list) == "table" then for _, r in ipairs(list) do add(r) end end
+    end
+    return t
+end
+
+-- your own name for a Battle.net friend (right-click a friend's character > Name this friend)
+StaticPopupDialogs.EVERTALLY_MAIL_NICK = {
+    text = "What do you call this friend?\n%s",
+    button1 = OKAY or "OK", button2 = CANCEL or "Cancel",
+    hasEditBox = true, maxLetters = 24,
+    OnShow = function(self, tag)
+        local eb = self.editBox or self.EditBox
+        if eb then eb:SetText(D().nick[tag] or ""); eb:HighlightText() end
+    end,
+    OnAccept = function(self, tag)
+        local eb = self.editBox or self.EditBox
+        local v = eb and eb:GetText() or ""
+        v = v:gsub("^%s+", ""):gsub("%s+$", "")
+        D().nick[tag] = (v ~= "") and v or nil
+        Mx.Refresh()
+    end,
+    EditBoxOnEnterPressed = function(self)
+        local p = self:GetParent()
+        if p and p.button1 then p.button1:Click() end
+    end,
+    EditBoxOnEscapePressed = function(self) local p = self:GetParent(); if p then p:Hide() end end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
 
 -- fill "To:" on the game's Send Mail tab
 function Mx.SendTo(name)
@@ -410,6 +519,14 @@ function Mx.Create()
                         Mx.Refresh()
                     end },
                 }
+                if e.tag then
+                    items[#items + 1] = { text = "Name this friend", hint = "instead of " .. (tostring(e.tag):gsub("#%d+$", "")), onClick = function()
+                        StaticPopup_Show("EVERTALLY_MAIL_NICK", tostring(e.tag), nil, e.tag) end }
+                end
+                if e.mine then
+                    items[#items + 1] = { text = "Set the last name", hint = D().surname and ("now " .. D().surname) or "for all your characters", onClick = function()
+                        StaticPopup_Show("EVERTALLY_MAIL_SURNAME") end }
+                end
                 if ns.Menu then ns.Menu:Open(self, items) end
                 return
             end
@@ -529,12 +646,17 @@ end
 -- events
 ---------------------------------------------------------------------
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_LOGIN", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE", "BN_FRIEND_INFO_CHANGED", "BN_FRIEND_ACCOUNT_ONLINE", "PLAYER_LEVEL_UP" }) do
+for _, e in ipairs({ "PLAYER_LOGIN", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE", "BN_FRIEND_INFO_CHANGED", "BN_FRIEND_ACCOUNT_ONLINE", "PLAYER_LEVEL_UP", "CHAT_MSG_SYSTEM" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
-ev:SetScript("OnEvent", function(_, e)
+ev:SetScript("OnEvent", function(_, e, msg)
+    if e == "CHAT_MSG_SYSTEM" then
+        local me = D().chars[myName() .. "-" .. myRealm()]
+        if not D().surname or (me and not me.full) then pcall(Mx.LearnSurname, msg) end
+        return
+    end
     if e == "PLAYER_LOGIN" then
-        pcall(Mx.NoteMe); pcall(Mx.NoteBN)
+        pcall(Mx.NoteMe); pcall(Mx.NoteBN); pcall(Mx.SeedSurname)
         -- remember who you send to (hooks only watch; they change nothing)
         if _G.SendMail then hooksecurefunc("SendMail", function(to) noteRecent(to) end) end
         if _G.C_Mail and C_Mail.SendMail then pcall(hooksecurefunc, C_Mail, "SendMail", function(to) noteRecent(to) end) end

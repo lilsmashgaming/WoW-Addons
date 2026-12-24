@@ -869,6 +869,17 @@ function M:OpenSell(id, r)
             end
         end
     end
+    -- not in these bags (on another character, in the bank or mail): with the auction house open, show its listings there
+    -- and say where it is; only with the auction house closed does the click go to the Journal page
+    if self.AHOpen and self:AHOpen() and self.SearchAH and self:SearchAH(id) then
+        local where = r.own and r.own.alt
+        local msg = (self:ItemName(id) or "That item") .. " is in the auction house search."
+        if where and r.own.mine == 0 then msg = msg .. " To post it, log in to " .. where .. "." 
+        elseif r.own and (r.own.bank or 0) > 0 and (r.own.bags or 0) == 0 then msg = msg .. " It is in your bank: take it out to post it."
+        elseif r.own and (r.own.mail or 0) > 0 and (r.own.bags or 0) == 0 then msg = msg .. " It is in your mail: take it out to post it." end
+        if ns.Print then ns:Print(msg) end
+        return
+    end
     self:JumpTo({ item = id })
 end
 

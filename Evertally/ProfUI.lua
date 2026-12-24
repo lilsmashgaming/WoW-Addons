@@ -63,7 +63,14 @@ function M:BuildPage(body)
     ui.winTitle = text(wins, "Quick wins", "GameFontNormal", 16, -8, 500, ACCENT)
     ui.winSub = text(wins, "", "GameFontHighlightSmall", 140, -10, 620, nil, { 0.7, 0.7, 0.75 })
     local heads = { name = "Recipe", cost = "Materials", net = "Sells for*", profit = "Profit", range = "2-week range", demand = "Demand" }
-    for k, v in pairs(heads) do text(wins, v, COLS[k] + 4, -28, 100, "GameFontNormalSmall", { 0.85, 0.7, 0.4 }) end
+    ui.heads, ui.headText = {}, heads
+    for k, v in pairs(heads) do ui.heads[k] = text(wins, v, COLS[k] + 4, -28, 100, "GameFontNormalSmall", { 0.85, 0.7, 0.4 }) end
+    -- Quick wins / Leveling plan
+    ui.planBtn = ns.Widgets.Button(wins, "Leveling plan", 120, function()
+        M.view = (M.view == "plan") and "wins" or "plan"
+        M:PaintPage(body)
+    end)
+    ui.planBtn:SetPoint("TOPRIGHT", wins, "TOPRIGHT", -10, -6)
     ui.row = {}
     for i = 1, ROWS do
         local y = -46 - (i - 1) * 19
@@ -79,7 +86,7 @@ function M:BuildPage(body)
     local rec = H.Card(body, FW, 24 + RECENT * 18 + 12)
     rec:SetPoint("TOPLEFT", body, "TOPLEFT", 4, -top)
     ui.rec = rec
-    text(rec, "Recently crafted", "GameFontNormal", 16, -8, 300, ACCENT)
+    ui.recTitle = text(rec, "Recently crafted", "GameFontNormal", 16, -8, 300, ACCENT)
     ui.recMsg = text(rec, "", "GameFontHighlightSmall", 16, -30, 740, nil, { 0.7, 0.7, 0.75 })
     ui.recRow = {}
     for i = 1, RECENT do
@@ -121,6 +128,16 @@ function M:PaintPage(body)
 
     for _, r in ipairs(ui.row) do for _, fs in pairs(r) do fs:SetText("") end end
     ui.winMsg:SetText("")
+    local plan = self.view == "plan" and self.selected
+    ui.planBtn:SetLabel(plan and "Quick wins" or "Leveling plan")
+    ui.planBtn:SetTip(plan and "Back to quick wins" or "Cheapest way to level",
+        plan and "Show the recipes that pay the most per craft." or "The recipes that cost the least per skill point from where you are to your cap, at your auction prices, with a shopping list.")
+    local PH = { name = "Skill and recipe", cost = "Crafts", net = "Cost", profit = "", range = "", demand = "" }
+    for k, fs in pairs(ui.heads) do fs:SetText(plan and PH[k] or ui.headText[k]) end
+    ui.recTitle:SetText(plan and "Shopping list" or "Recently crafted")
+    if plan then return self:PaintPlan(ui) end
+    ui.winMsg:ClearAllPoints(); ui.winMsg:SetPoint("TOPLEFT", ui.wins, "TOPLEFT", 16, -60)
+    ui.recMsg:ClearAllPoints(); ui.recMsg:SetPoint("TOPLEFT", ui.rec, "TOPLEFT", 16, -30)
     if not self.selected then
         ui.winTitle:SetText("Quick wins")
         ui.winSub:SetText("")
@@ -178,9 +195,65 @@ function M:PaintPage(body)
     ui.winTip = nil
 end
 
+-- the leveling plan view: steps in the table, materials to buy in the lower card
+function M:PaintPlan(ui)
+    local prof = self.selected
+    local skills = self:Read()
+    local sk = skills[prof]
+    for i = 1, RECENT do for _, fs in pairs(ui.recRow[i]) do fs:SetText("") end end
+    ui.recMsg:SetText("")
+    if not sk then
+        ui.winTitle:SetText(prof .. " leveling plan"); ui.winSub:SetText("")
+        ui.winMsg:SetText("This character does not have " .. prof .. ". Log in to the one that does.")
+        return
+    end
+    local rank, cap = sk[1], sk[2]
+    local plan, err = self:LevelPlan(prof, rank, cap)
+    ui.winTitle:SetText(prof .. " leveling plan")
+    if not plan then ui.winSub:SetText(""); ui.winMsg:SetText(err or "No plan."); return end
+    if plan.done then
+        ui.winSub:SetText(("%d / %d"):format(rank, cap))
+        ui.winMsg:SetText(cap >= 300 and "You are at the top. Nothing left to level." or ("You are at your cap of %d. Train the next rank at a %s trainer to keep going."):format(cap, prof))
+        return
+    end
+    ui.winSub:SetText(("skill %d to %d at your prices: about %s in all%s"):format(rank, plan.reached, money(plan.total),
+        plan.reached < cap and ("  -  stops at " .. plan.reached .. ": no priced recipe beyond") or ""))
+    for i, st in ipairs(plan.steps) do
+        local r = ui.row[i]
+        if not r then break end
+        r.name:SetText(("|cff9a9aa5%d-%d|r  %s"):format(st.from, st.to, st.name or "?"))
+        r.cost:SetText("x" .. st.crafts)
+        r.net:SetText(money(st.cost))
+        r.profit:SetText(st.train and "|cffe8c050learn at trainer|r" or "|cff73d98cyou know it|r")
+    end
+    local more = #plan.steps - #ui.row
+    local notes = {}
+    if more > 0 then notes[#notes + 1] = ("+%d more steps after these."):format(more) end
+    if plan.missing > 0 then notes[#notes + 1] = ("%d material%s had no price yet and their recipes were skipped; scan the auction house for a fuller plan."):format(plan.missing, plan.missing == 1 and "" or "s") end
+    if not plan.haveWindow then notes[#notes + 1] = "Open your " .. prof .. " window once so Evertally knows which recipes you already have." end
+    if #notes > 0 then ui.winMsg:SetText("|cff9a9aa5" .. table.concat(notes, "  ") .. "|r") end
+    ui.winMsg:ClearAllPoints()
+    ui.winMsg:SetPoint("TOPLEFT", ui.wins, "TOPLEFT", 16, -46 - math.min(#plan.steps, #ui.row) * 19 - 4)
+    -- shopping list
+    for i = 1, RECENT do
+        local r, e = ui.recRow[i], plan.shop[i]
+        if e then
+            r.when:SetText("x" .. e.n)
+            r.name:SetText(e.name)
+            r.prof:SetText(e.each > 0 and (money(e.each) .. " each") or "")
+            r.profit:SetText(e.each > 0 and money(e.each * e.n) or "")
+        end
+    end
+    if #plan.shop == 0 then ui.recMsg:SetText("Nothing to buy.") elseif #plan.shop > RECENT then
+        ui.recMsg:ClearAllPoints(); ui.recMsg:SetPoint("BOTTOMRIGHT", ui.rec, "BOTTOMRIGHT", -16, 6)
+        ui.recMsg:SetText(("+%d more materials"):format(#plan.shop - RECENT))
+    end
+    ui.winTip = nil
+end
+
 function M.Page()
     return {
-        id = "crafts", title = "Professions", icon = "prof:First Aid", sub = "Quick crafting wins from your auction scans, and what you have crafted.",
+        id = "crafts", title = "Professions", icon = "prof:First Aid", sub = "Quick crafting wins, the cheapest way to level, and what you have crafted.",
         help = "Quick wins rank the recipes you know by profit per craft: what the item sells for after the auction cut, minus its materials, all at the prices from your last scan. *Sells for is after the cut. Crafts are noted when you make them, and sales come from the auction mail Evertally has read. Everything is an estimate, never a promise, and Evertally only reads: it never crafts, buys, posts or sells for you.",
         build = function(body) M:BuildPage(body) end,
         refresh = function(body) M:PaintPage(body) end,

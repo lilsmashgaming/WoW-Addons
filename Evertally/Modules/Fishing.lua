@@ -15,7 +15,7 @@ local M = ns:NewModule("fishing", "Fishing", {
     alias = { "fish", "fishing", "angling" },
     noSession = true,
     defaults = { macroSwap = true, macroCast = true, tracker = true, trackerCombat = true, closeOnUnequip = true, backOnClose = true, backAfterCombat = false,
-        equipAtSpot = false, promptRange = 15, prompt = true, promptBack = true, cheer = true, spaceKey = true, fishKey = "SPACE", hookWith = "target", softHook = true, pole = nil },
+        equipAtSpot = false, promptRange = 15, prompt = true, promptBack = true, cheer = true, spaceKey = true, fishKey = "SPACE", hookWith = "target", softHook = true, pole = nil, mapPins = true },
     options = {
         { type = "check", key = "macroSwap", label = "Fishing macro: put on my fishing gear" },
         { type = "check", key = "macroCast", label = "Fishing macro: cast Fishing when the pole is on" },
@@ -32,6 +32,7 @@ local M = ns:NewModule("fishing", "Fishing", {
         { type = "cycle", key = "fishKey", label = "Fishing key", choices = { { "SPACE", "Space (Shift+Space jumps)" }, { "BUTTON3", "Middle mouse button" }, { "BUTTON4", "Mouse side button 1" }, { "BUTTON5", "Mouse side button 2" }, { "F", "F" }, { "G", "G" }, { "X", "X" } } },
         { type = "check", key = "softHook", label = "The fishing key hooks with soft-target interact (controller style)" },
         { type = "cycle", key = "hookWith", label = "The fishing key hooks the fish by", choices = { { "target", "Interact with target" }, { "mouse", "Interact with mouseover" } } },
+        { type = "check", key = "mapPins", label = "Show my fishing holes on the world map" },
         { type = "check", key = "cheer", label = "Say something in chat for a valuable catch or a milestone" },
     },
 })
@@ -143,18 +144,19 @@ function M:OnCast(event, unit, _, spellID)
     f.total.casts = f.total.casts + 1
     s.casts = s.casts + 1
     s.lastAt = nowT0()
-    -- time spent fishing: the gaps between casts, as long as they are short
+    local z = self:Zone()
+    local zr = z and self:ZoneRec(z)
+    -- time spent fishing: the gaps between casts, as long as they are short (kept per zone too, for gold per hour by place)
     if self.lastCast and nowT - self.lastCast < 90 then
         local gap = nowT - self.lastCast
         f.total.seconds = f.total.seconds + gap; s.seconds = s.seconds + gap
+        if zr and self.lastZone == z then zr.seconds = (zr.seconds or 0) + gap end
     end
     self.lastCast = nowT
     self.castAt = nowT
-    local z = self:Zone()
-    if z then
-        local zr = self:ZoneRec(z)
-        zr.casts = (zr.casts or 0) + 1
-    end
+    self.lastZone = z
+    if zr then zr.casts = (zr.casts or 0) + 1 end
+    pcall(self.NoteSkill, self, f)
     self:NoteSpot(false)
     self.castCount = (self.castCount or 0) + 1
     if self.OnChanged then self:OnChanged() end
@@ -868,6 +870,111 @@ function M:Report()
 end
 
 -- fishing skill: the game has changed how it lists skills over the years, so try each way and use the first that answers
+-- casts per skill point: when the skill goes up, the casts since the last rise are noted (the last 8 rises are kept)
+function M:NoteSkill(f)
+    local sk = self:Skill()
+    if not (sk and sk.rank and sk.rank > 0) then return end
+    local L = f.skillLog or {}
+    f.skillLog = L
+    if L.rank and sk.rank > L.rank and L.casts and L.max == sk.max then
+        local per = (f.total.casts - L.casts) / (sk.rank - L.rank)
+        L.per = L.per or {}
+        L.per[#L.per + 1] = per
+        while #L.per > 8 do table.remove(L.per, 1) end
+    end
+    if L.rank ~= sk.rank or L.max ~= sk.max then L.rank, L.max, L.casts = sk.rank, sk.max, f.total.casts end
+end
+
+-- the skill-up guide: casts per point lately, points and casts to the cap, how well this water treats you, and what to do at the cap
+function M:SkillGuide()
+    local f = self:Data()
+    local sk = self:Skill()
+    if not (f and sk and sk.max and sk.max > 0) then return nil end
+    local g = { rank = sk.rank, max = sk.max, toCap = max(0, sk.max - sk.rank) }
+    local L = f.skillLog
+    if L and L.per and #L.per >= 2 then
+        local t = {}
+        for i, v in ipairs(L.per) do t[i] = v end
+        table.sort(t)
+        g.perPoint = t[math.ceil(#t / 2)]
+        g.castsToCap = floor(g.perPoint * g.toCap + 0.5)
+    end
+    local z = self:Zone()
+    local zr = z and f.zones[z]
+    if zr and (zr.casts or 0) >= 15 then
+        g.zone, g.hereRate, g.hereCasts = z, min(100, floor((zr.catches or 0) / zr.casts * 100 + 0.5)), zr.casts
+    end
+    if sk.max >= 300 and sk.rank >= 300 then
+        g.step = "Fishing is at its cap. Nothing left to train."
+    elseif sk.max == 75 then
+        g.step = "Visit a fishing trainer for Journeyman Fishing (up to 150) before you reach 75."
+    elseif sk.max == 150 then
+        g.step = "At 150 you need Expert Fishing: the book \"Expert Fishing - The Bass and You\" from Old Man Heming in Booty Bay (lowest level, near the inn). It raises the cap to 225."
+    elseif sk.max == 225 then
+        g.step = "At 225 Artisan Fishing comes from Nat Pagle in Dustwallow Marsh (his quest raises the cap to 300)."
+    end
+    if g.hereRate and g.hereRate < 45 then
+        g.hereTip = "Many fish get away here. Water where more casts land a catch levels you faster, since points come from catches."
+    end
+    return g
+end
+
+-- gold per hour for a zone: from the time actually spent there; older zones (before time was kept) are estimated from casts
+function M:ZoneRate(zr)
+    local f = self:Data()
+    local secs, est = zr.seconds or 0, false
+    if secs < 60 then
+        local perCast = (f.total.seconds or 0) / max(1, f.total.casts or 0)
+        secs = (zr.casts or 0) * (perCast > 0 and perCast or 20)
+        est = true
+    end
+    if secs < 60 then return nil end
+    return floor((zr.copper or 0) / secs * 3600), est, secs
+end
+
+function M:HasCooking()
+    if self.cookChecked and GetTime and GetTime() - self.cookChecked < 60 then return self.cook end
+    self.cookChecked = GetTime and GetTime() or 0
+    self.cook = false
+    if GetProfessions and GetProfessionInfo then
+        local ok, list = pcall(function() return { GetProfessions() } end)
+        if ok then
+            for k = 1, 6 do
+                local idx = list[k]
+                if num(idx) then
+                    local okI, name = pcall(GetProfessionInfo, idx)
+                    if okI and type(name) == "string" and safe(name) and name == "Cooking" then self.cook = true end
+                end
+            end
+        end
+    end
+    if not self.cook and GetNumSkillLines and GetSkillLineInfo then
+        local okN, n = pcall(GetNumSkillLines)
+        for i = 1, (okN and num(n)) or 0 do
+            local ok, name = pcall(GetSkillLineInfo, i)
+            if ok and name == "Cooking" then self.cook = true end
+        end
+    end
+    return self.cook
+end
+
+-- what to do with a catch: auction house or vendor, by which pays more per item (and "or cook it" for raw fish if you cook)
+function M:SellTip(id, name)
+    local okI, _, _, _, _, _, _, _, _, _, _, vend = pcall(function() return C_Item.GetItemInfo(id) end)
+    vend = okI and num(vend) or 0
+    local A = ns.Auction
+    local ah = A and A.GetPrice and select(2, pcall(A.GetPrice, A, id))
+    ah = num(ah)
+    local net = ah and floor(ah * 0.95) or nil                  -- after the auction house cut
+    local tipText
+    if net and net > vend * 1.25 and net > 0 then tipText = "Auction house, about " .. money(net) .. " each after the cut"
+    elseif vend > 0 then tipText = "Vendor, " .. money(vend) .. " each" .. (net and net > 0 and " (auction house pays less)" or "")
+    elseif net and net > 0 then tipText = "Auction house, about " .. money(net) .. " each"
+    else tipText = "No price known yet (scan the auction house)" end
+    if type(name) == "string" and name:find("^Raw ") and self:HasCooking() then tipText = tipText .. ", or cook it for skill" end
+    return tipText
+end
+
 function M:Skill()
     -- 1. the old skill list
     if GetNumSkillLines and GetSkillLineInfo then

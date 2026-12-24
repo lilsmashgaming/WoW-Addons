@@ -137,8 +137,26 @@ local function pageFrame(self, spec)
     else
         p.body = p
     end
-    if spec.build then spec.build(p.body, p) end
+    if spec.build then
+        local ok, err = pcall(spec.build, p.body, p)
+        if not ok then spec.broken = err; Hub.ShowBroken(p, spec, err) end
+    end
     return p
+end
+
+-- one page failing never takes the window down: it says what went wrong, and the error still goes to the error window
+function Hub.ShowBroken(p, spec, err)
+    local fs = p.brokenText
+    if not fs then
+        fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        fs:SetPoint("TOPLEFT", p, "TOPLEFT", 20, -80); fs:SetWidth(AREA_W - 60); fs:SetJustifyH("LEFT")
+        p.brokenText = fs
+    end
+    fs:SetText("|cffff7060This page hit an error and could not be shown.|r\nThe rest of Evertally keeps working. Tell Claude \"check\" and it can read the error.\n\n|cff9a9aa5" .. tostring(err) .. "|r")
+    fs:Show()
+    local h = _G.geterrorhandler and geterrorhandler()
+    if h and C_Timer then C_Timer.After(0, function() pcall(h, err) end) end
+    if ns.Debug and ns.Debug.Note then pcall(ns.Debug.Note, ns.Debug, "page " .. tostring(spec.id) .. ": " .. tostring(err)) end
 end
 
 ---------------------------------------------------------------------
@@ -214,11 +232,33 @@ function Hub:Create()
     self.area:SetSize(AREA_W, AREA_H)
 
     self.btns = {}
+    -- fit every page in the rail: rows shrink as pages are added, and past the smallest size the rail scrolls
+    local nRows, nGaps = 0, 0
+    for _, id in ipairs(self.order) do nRows = nRows + 1; if self.pages[id].gap then nGaps = nGaps + 1 end end
+    local STEP, GAPH = 32, 24
+    if 8 + nRows * STEP + nGaps * GAPH > AREA_H then
+        GAPH = 20
+        STEP = math.max(24, math.floor((AREA_H - 12 - nGaps * GAPH) / math.max(1, nRows)))
+    end
+    local ROWH = STEP - 4
+    local ICON = math.min(26, ROWH - 2)
+    local holder = CreateFrame("ScrollFrame", nil, rail)
+    holder:SetAllPoints(rail)
+    local inner = CreateFrame("Frame", nil, holder)
+    inner:SetSize(RAIL_W, 8 + nRows * STEP + nGaps * GAPH + 8)
+    holder:SetScrollChild(inner)
+    holder:EnableMouseWheel(true)
+    holder:SetScript("OnMouseWheel", function(self, d)
+        local maxS = math.max(0, inner:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.max(0, math.min(maxS, self:GetVerticalScroll() - d * 40)))
+    end)
+    local railParent = rail
+    rail = inner
     local y = -8
     for _, id in ipairs(self.order) do
         local spec = self.pages[id]
         if spec.gap then
-            y = y - 4
+            y = y - (GAPH - 20)
             local line = rail:CreateTexture(nil, "ARTWORK")
             line:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.4)
             line:SetPoint("TOPLEFT", rail, "TOPLEFT", 10, y); line:SetPoint("TOPRIGHT", rail, "TOPRIGHT", -10, y); line:SetHeight(1)
@@ -229,7 +269,7 @@ function Hub:Create()
             y = y - 20
         end
         local b = CreateFrame("Button", nil, rail)
-        b:SetSize(RAIL_W - 16, 28)
+        b:SetSize(RAIL_W - 16, ROWH)
         b:SetPoint("TOPLEFT", rail, "TOPLEFT", 8, y)
         -- slot: dark fill with a thin gold-brown border
         b.edge = b:CreateTexture(nil, "BACKGROUND", nil, -2)
@@ -252,11 +292,11 @@ function Hub:Create()
         b.mark:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
         b.mark:Hide()
         b.iedge = b:CreateTexture(nil, "ARTWORK", nil, 0)
-        b.iedge:SetSize(26, 26)
+        b.iedge:SetSize(ICON, ICON)
         b.iedge:SetPoint("LEFT", b, "LEFT", 8, 0)
         b.iedge:SetColorTexture(0, 0, 0, 1)
         b.ico = b:CreateTexture(nil, "ARTWORK", nil, 1)
-        b.ico:SetSize(22, 22)
+        b.ico:SetSize(ICON - 4, ICON - 4)
         b.ico:SetPoint("CENTER", b.iedge, "CENTER", 0, 0)
         if Art then Art.SetIcon(b.ico, spec.icon or "dot") end
         b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -266,8 +306,9 @@ function Hub:Create()
         b:SetScript("OnClick", function() Hub:Show(id) end)
         tip(b, spec.title, spec.railTip or spec.sub or "")
         self.btns[id] = b
-        y = y - 32
+        y = y - STEP
     end
+    rail = railParent
     -- build the pages (after the rail so a page can refer to it)
     for _, id in ipairs(self.order) do pageFrame(self, self.pages[id]) end
 end
@@ -296,14 +337,20 @@ function Hub:Show(id)
     ns.db.hubPage = id
     for k, spec in pairs(self.pages) do spec.frame:SetShown(k == id) end
     local spec = self.pages[id]
-    if spec.onShow then spec.onShow(spec.frame.body, spec.frame) end
+    if spec.onShow and not spec.broken then
+        local ok, err = pcall(spec.onShow, spec.frame.body, spec.frame)
+        if not ok then spec.broken = err; Hub.ShowBroken(spec.frame, spec, err) end
+    end
     self:Paint()
     self:RefreshPage()
 end
 
 function Hub:RefreshPage()
     local spec = self.pages[self.current]
-    if spec and spec.refresh and spec.frame and spec.frame:IsShown() then spec.refresh(spec.frame.body, spec.frame) end
+    if spec and spec.refresh and spec.frame and spec.frame:IsShown() and not spec.broken then
+        local ok, err = pcall(spec.refresh, spec.frame.body, spec.frame)
+        if not ok then spec.broken = err; Hub.ShowBroken(spec.frame, spec, err) end
+    end
     self:Paint()
 end
 
@@ -352,27 +399,12 @@ local function buildHome(body)
     strip.sub = label(strip, "", "GameFontHighlightSmall", 18, -58, 480, { 0.75, 0.75, 0.8 })
     strip.fish = label(strip, "", "GameFontHighlight", 520, -14, 240)
     strip.fish2 = label(strip, "", "GameFontHighlightSmall", 520, -34, 240, { 0.75, 0.75, 0.8 })
-    strip.go = W.Button(strip, ">", 24, function() Hub:Show("tally") end)
-    strip.go:SetHeight(22); strip.go:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", -10, 10)
-    strip.go:SetTip("Tallies", "Your points, titles and a card you can copy and share.")
     H.next = homeCard(body, 0, 0, "Next quest", "turnin", "nextup", "Opens Quest Compass, the ranked quest list.")
     H.pace = homeCard(body, 1, 0, "Experience", "star", "pace", "Opens Pace: XP per hour and time to level.")
     H.gold = homeCard(body, 0, 1, "Gold", "coin", "purse", "Opens Purse: gold per hour, farmed versus spent.")
     H.ledger = homeCard(body, 1, 1, "Ledger", "rail:ledger", "auction", "Opens Ledger: auction prices and your sales.")
     H.way = homeCard(body, 0, 2, "Waymarks", "pin", "handy", "Opens your map notes and the finder.")
     H.stats = homeCard(body, 1, 2, "Learned so far", "log", "auction", "Opens Ledger, where its prices and sales are kept.")
-end
-
-local tallyAt, tallyRead = 0, nil
-local function tallyNow()
-    local now = GetTime and GetTime() or 0
-    if not tallyRead or now - tallyAt > 30 then
-        tallyAt = now
-        local T = ns.Tally
-        local ok, r = pcall(function() return T and T.Read and T.Read() end)
-        tallyRead = ok and r or nil
-    end
-    return tallyRead
 end
 
 local function refreshHome(body)
@@ -383,15 +415,13 @@ local function refreshHome(body)
     local lvl = UnitLevel and UnitLevel("player")
     local cls = UnitClass and select(1, UnitClass("player"))
     H.strip.name:SetText(nm .. (lvl and ("   |cff9a9aa5Level " .. lvl .. (cls and (" " .. cls) or "") .. "|r") or ""))
-    local r = tallyNow()
-    if r and r.have then
-        H.strip.title:SetText(r.title .. "   |cffe8e8e8" .. r.score .. " points|r")
-        local nx = r.nextTitle
-        H.strip.sub:SetText(nx and ("Next title: " .. nx[2] .. " at " .. nx[1] .. " points. " .. r.earned .. " of " .. r.total .. " tallies started.") or (r.earned .. " of " .. r.total .. " tallies started."))
-    else
-        H.strip.title:SetText("Your journal")
-        H.strip.sub:SetText("Open the Statistics page once and your tallies fill in.")
-    end
+    -- gold on hand and where you are: plain facts, no points
+    local okM, cash = pcall(GetMoney)
+    local Fm = ns.Format and ns.Format.Money
+    H.strip.title:SetText((okM and cash and Fm) and ("Gold on hand   |cffe8e8e8" .. Fm(cash) .. "|r") or "Your journal")
+    local zone = GetZoneText and GetZoneText() or ""
+    local sub = GetSubZoneText and GetSubZoneText() or ""
+    H.strip.sub:SetText(zone ~= "" and (zone .. ((sub ~= "" and sub ~= zone) and (", " .. sub) or "")) or "")
     local F2 = ns.Fishing
     if F2 and F2.Title and ns.modules.fishing then
         local ok, t, nx, c = pcall(F2.Title, F2)
@@ -731,11 +761,11 @@ function Hub:Init()
     end
     local journalFirst = true
     local function journal(sp) if journalFirst then sp.gap, sp.section = true, "JOURNAL"; journalFirst = false end; self:AddPage(sp) end
+    if ns.Characters and ns.Characters.Page then journal(ns.Characters.Page()) end
     if ns.Fishing and ns.Fishing.Page and ns.modules.fishing then journal(ns.Fishing.Page()) end
     if ns.Crafts and ns.Crafts.Page and ns.modules.crafts then journal(ns.Crafts.Page()) end
     if ns.Gather and ns.Gather.Page and ns.modules.gather then journal(ns.Gather.Page()) end
     if ns.PvP and ns.PvP.Page then journal(ns.PvP.Page()) end
-    if ns.Tally and ns.Tally.Page then journal(ns.Tally.Page()) end
     if ns.Stats and ns.Stats.Page then journal(ns.Stats.Page()) end
     if ns.Pad and ns.Pad.Page then
         local sp = ns.Pad.Page(); sp.gap, sp.section = true, "ON THE ROAD"; self:AddPage(sp)
