@@ -7,6 +7,7 @@ All notable changes to Evertally. Newest first.
 - FIXED clicking an item on the Bags page could fill the Sell tab with a price many times too high (1g 2s for an item selling at 2s), replacing the game's price a moment after it appeared. The price now comes from the live listings the Sell tab shows, one copper under the cheapest (your own listings skipped), never from an old scan.
 - NEW warning under the price box in the Sell tab, for anything you post: red when your price is far above the cheapest right now ("44x above the cheapest (2s 32c). It will likely not sell."), yellow when far below, otherwise the cheapest price in grey.
 - Ledger scan: an item's price is read as "the price of one item" only on clear evidence (3+ stack sizes, each seen 3+ times). A wrong reading made the cheapest whole stack the item's price. The next scan corrects the stored prices.
+- Fishing: each character remembers its own pole. A pole picked on one character is no longer pushed onto another that does not carry it (that made you pick the pole again); a character without a picked pole uses the pole in its bags.
 - Not verified in game.
 
 ## 0.39.4 - Mail panel

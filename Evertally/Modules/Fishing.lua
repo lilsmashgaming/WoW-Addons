@@ -601,10 +601,24 @@ btn:HookScript("PreClick", function() pcall(function() M:MacroClick() end) end)
 M.button = btn
 
 -- the pole this button uses: the one you picked, else what you wear, else one in your bags
+-- Each character remembers its own pole; a pole this character does not carry is never used (it used to be shared, so a
+-- second character kept trying to equip a pole it did not have and the pole had to be picked again).
+function M:HasItem(id)
+    if not id then return false end
+    if equippedId(SLOT_MAIN) == id then return true end
+    return self:BagIndex()[id] and true or false
+end
+
+function M:ChosenPole()
+    local g = self:GearRec()
+    if g.pole and self:IsPole(g.pole) and self:HasItem(g.pole) then return g.pole end
+    local acc = self.db.pole
+    if acc and self:IsPole(acc) and self:HasItem(acc) then return acc end
+    return nil
+end
+
 function M:PoleId()
-    local id = self.db.pole
-    if id and self:IsPole(id) then return id end
-    return self:Wearing() or self:FindPoleInBags()
+    return self:ChosenPole() or self:Wearing() or self:FindPoleInBags()
 end
 
 local function poleRef(id)
@@ -741,7 +755,9 @@ end
 -- work on this client). Remembers what it replaces so "gear back" works.
 function M:EquipFishing()
     local g = self:GearRec()
-    local chosen = self.db.pole
+    local chosen = self:ChosenPole() or self:FindPoleInBags()
+    -- a saved set whose pole this character no longer carries (or never did) gets the pole it does carry
+    if g.set[SLOT_MAIN] and not self:HasItem(g.set[SLOT_MAIN]) then g.set[SLOT_MAIN] = nil end
     if chosen and self:IsPole(chosen) and not next(g.set) then
         g.set = { [SLOT_MAIN] = chosen }
     elseif chosen and self:IsPole(chosen) and g.set[SLOT_MAIN] ~= chosen and not self:Wearing() then
@@ -762,6 +778,7 @@ function M:PickPoleFromCursor()
         return false, "That is not a fishing pole."
     end
     self.db.pole = id
+    self:GearRec().pole = id
     if ClearCursor then pcall(ClearCursor) end
     self.armed = nil
     self:Arm()
