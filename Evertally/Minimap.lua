@@ -59,6 +59,7 @@ function M:Create()
     b:SetFrameStrata("MEDIUM")
     b:SetFrameLevel(8)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+    b.evRight = true
     b:RegisterForDrag("LeftButton")
     local icon = b:CreateTexture(nil, "ARTWORK")
     icon:SetSize(21, 21)
@@ -123,8 +124,8 @@ function M:OpenMenu(anchor)
         { text = "Reset gold session", onClick = function() if ns.Pulse then ns.Pulse:Reset("gold") end end },
         { text = "Reset both  (undo: /et undo or the Undo item below)", onClick = function() if ns.Pulse then ns.Pulse:Reset("both") end end },
         { text = "Undo last reset", onClick = function() ns:Print(ns:Undo() and "Restored the last reset." or "Nothing to undo.") end },
-        { text = (ns.Pad and ns.Pad.IsOn() and "Wayfarer mode: ON  (click to return to camp)" or "Wayfarer mode: off  (click to take to the road)"),
-          onClick = function() if ns.Pad then ns.Pad:Toggle() end end },
+        { text = (ns.Pad and ns.Pad.IsOn() and "Wayfarer mode: ON  (big buttons)" or "Wayfarer mode: off  (big buttons)"),
+          onClick = function() if ns.Pad then ns.Pad:ShowBig() end end },
         { text = "Wayfarer settings...", onClick = function() if ns.Hub then ns.Hub:Open("pad") end end },
         { text = "Settings...", onClick = function() ns.Config:Toggle() end },
         { text = "Hide this button", onClick = function()

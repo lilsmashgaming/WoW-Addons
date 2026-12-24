@@ -30,11 +30,27 @@ function M:Store()
     local d = self.db
     if not d then return nil end
     if not self.mergedStrays then self:MergeStrays() end
+    -- Blizzard can change vendor prices in a hotfix (7 Dec 2026), so saved ones are dropped and read again
+    if (d.sellReset or 0) < 1 then
+        d.sellReset = 1
+        for _, led in pairs(d.ledger or {}) do led.sellp = nil end
+        for _, pr in pairs(d.prices or {}) do pr.sells = nil end
+    end
     local k = self:Key()
     d.ledger = d.ledger or {}
     local s = d.ledger[k]
     if not s then s = { sales = {}, vendorBuy = {}, vendorSell = {}, mailSeen = {}, cut = nil, cutN = 0 }; d.ledger[k] = s end
     s.sales = s.sales or {}; s.vendorBuy = s.vendorBuy or {}; s.mailSeen = s.mailSeen or {}
+    if not s.fixExp1 then
+        -- before 0.29.1 the count of an expired or cancelled auction was read from the wrong field (the item's icon
+        -- number, like 132799). The real count is in the mail subject: "Auction expired: Blackmouth Oil (6)".
+        s.fixExp1 = true
+        for _, r in ipairs(s.sales) do
+            if (r.kind == "expired" or r.kind == "cancelled") and (r.n or 1) > 1000 then
+                r.n = tonumber(type(r.name) == "string" and r.name:match("%((%d+)%)%s*$")) or 1
+            end
+        end
+    end
     return s
 end
 
@@ -119,12 +135,26 @@ function M:ReadMail()
             if kind then
                 local link = GetInboxItemLink and select(2, pcall(GetInboxItemLink, i, 1))
                 local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
-                local cnt = GetInboxItem and select(4, pcall(GetInboxItem, i, 1))
+                -- GetInboxItem returns name, itemID, texture, count, ... (pcall adds "ok" first, so the count is the 5th value)
+                local cnt = tonumber(type(sub) == "string" and sub:match("%((%d+)%)%s*$"))
+                if not cnt and GetInboxItem then cnt = num(select(5, pcall(GetInboxItem, i, 1))) end
+                if cnt and cnt > 1000 then cnt = nil end
                 -- one key per mail (item, stack size, sender, days left), so two stacks of one item are both counted
                 local key = kind .. "|" .. sub .. "|" .. tostring(id) .. "|" .. tostring(cnt) .. "|" .. tostring(snd) .. "|" .. floor((now() + (num(dl) or 0) * 86400) / 900)
                 if not s.mailSeen[key] then
                     s.mailSeen[key] = now()
-                    self:AddSale({ id = id, name = sub, n = num(cnt) or 1, net = 0, kind = kind })
+                    local rec = { id = id, name = sub, n = num(cnt) or 1, net = 0, kind = kind }
+                    if kind == "expired" and id then
+                        -- what you last listed it for, against the cheapest on the market: an expiry while undercut is a
+                        -- price problem, not a sign that nobody buys it
+                        local unit, last
+                        for _, e in pairs(s.seen or {}) do
+                            if e.id == id and e.unit and not e.sold and (e.last or 0) > (last or 0) then unit, last = e.unit, e.last end
+                        end
+                        local lo = self.GetPrice and self:GetPrice(id)
+                        if unit and lo and lo > 0 then rec.unit, rec.mkt, rec.undercut = unit, lo, (lo < unit - 0.5) end
+                    end
+                    self:AddSale(rec)
                     added = added + 1
                 end
             end
@@ -297,6 +327,7 @@ end
 ---------------------------------------------------------------------
 local frame
 function M:StartCollectors()
+    if _G.C_Timer and C_Timer.After then C_Timer.After(5, function() if M.SaveSkills then pcall(M.SaveSkills, M) end end) end
     if frame then return end
     frame = CreateFrame("Frame")
     self.collectEvents = {}
@@ -395,102 +426,112 @@ function M:Drain(id)
 end
 
 -- your own record for an item: how many you sold, how many expired unsold, and how long sold ones took (hours, median)
-function M:OwnRecord(id)
+-- your own results for an item over the last OWN_DAYS: items sold, items expired (split by why), items cancelled
+local OWN_DAYS = 30
+function M:OwnStats(id)
     local s = self:Store()
-    if not s or not id then return 0, 0 end
-    local sold, expired, cancelled = 0, 0, 0
+    local o = { sold = 0, expired = 0, expCut = 0, expFair = 0, expUnknown = 0, cancelled = 0, sales = 0 }
+    if not s or not id then return o end
+    local cut = now() - OWN_DAYS * 86400
     for _, r in ipairs(s.sales) do
-        if r.id == id then
-            if r.kind == "ah" then sold = sold + (r.n or 1)
-            elseif r.kind == "expired" then expired = expired + (r.n or 1)
-            elseif r.kind == "cancelled" then cancelled = cancelled + (r.n or 1) end
+        if r.id == id and (r.t or 0) >= cut then
+            local n = r.n or 1
+            if n > 1000 then n = 1 end
+            if r.kind == "ah" then o.sold = o.sold + n; o.sales = o.sales + 1
+            elseif r.kind == "expired" then
+                o.expired = o.expired + n
+                if r.undercut == true then o.expCut = o.expCut + n
+                elseif r.undercut == false then o.expFair = o.expFair + n
+                else o.expUnknown = o.expUnknown + n end
+            elseif r.kind == "cancelled" then o.cancelled = o.cancelled + n end
         end
     end
-    local sp = s.speed and s.speed[id]
-    local med
-    if sp and #sp > 0 then
-        local t = {}
-        for i, v in ipairs(sp) do t[i] = v end
-        table.sort(t)
-        med = t[floor((#t + 1) / 2)]
-    end
-    return sold, expired, med, cancelled
+    return o
 end
 
--- How fast does an item really sell? The auction list never says who bought, so this reads the evidence it does have:
---   * supply that fell while the lowest price ROSE looks like buying (the cheap end got used up);
---   * supply that fell while the price stayed flat or dropped is more likely expiry or cancelling;
---   * one big drop that explains most of the movement is a burst (one buyer), not steady demand;
---   * your own sold / expired auctions count for more than any of that.
--- Returns { kind = "steady"|"burst"|"slow"|"unclear"|"unknown", perDay, spike, label, why }.
+-- kept for older callers: sold, expired, (no time-to-sell), cancelled
+function M:OwnRecord(id)
+    local o = self:OwnStats(id)
+    return o.sold, o.expired, nil, o.cancelled
+end
+
+-- How well does an item sell? A grade (good / moderate / bad / unknown) with the evidence behind it.
+--   1. Your own results come first, when there are enough of them (last 30 days): items sold against items that
+--      expired at a fair price. Expiring while someone listed it cheaper is a price problem, so it does not count
+--      against the item. Expiries from before this was tracked count half.
+--   2. Otherwise the market: how much of the supply leaves the auction house per day (only drops where the cheapest
+--      price did not fall, so mass cancels and expiries count less). Server-wide, an estimate: an addon cannot see buyers.
+-- Returns { grade, basis ("you" / "market"), kind (older callers: steady / burst / spike / slow / unknown), label, ... }
 local DEMAND_DAYS, SPIKE = 14, 0.35
+local GRADE_LABEL = { good = "Good", moderate = "Moderate", bad = "Bad", unknown = "Unknown" }
 function M:Demand(id)
-    local out = { kind = "unknown", label = "unknown", why = "Not enough scans yet." }
+    local out = { grade = "unknown", kind = "unknown" }
+    local o = self:OwnStats(id)
+    out.own = o
+    out.sold, out.expired = o.sold, o.expired          -- older callers
+
+    -- market evidence from scan history
     local hs = self:History(id)
     local pts = {}
     for _, e in ipairs(hs) do if e[1] <= DEMAND_DAYS * 24 and e[2] and e[2] > 0 then pts[#pts + 1] = e end end
-    local sold, expired, medH, cancelled = self:OwnRecord(id)
-    out.sold, out.expired, out.medHours = sold, expired, medH
     if #pts >= 3 then
-        local hours, allDrop, buyDrop, buyN, biggest, usable = 0, 0, 0, 0, 0, 0
+        local hours, buyDrop, buyN, biggest, usable, supplySum, supplyN = 0, 0, 0, 0, 0, 0, 0
         for i = 2, #pts do
             local dt = pts[i - 1][1] - pts[i][1]
             if dt > 0 and dt <= 72 then
                 usable = usable + 1
                 hours = hours + dt
-                local dq = (pts[i - 1][3] or 0) - (pts[i][3] or 0)
-                if dq > 0 then
-                    allDrop = allDrop + dq
-                    if pts[i][2] >= pts[i - 1][2] * 1.02 then
-                        buyDrop = buyDrop + dq; buyN = buyN + 1
-                        if dq > biggest then biggest = dq end
-                    end
+                local q0, q1 = pts[i - 1][3] or 0, pts[i][3] or 0
+                supplySum, supplyN = supplySum + q0, supplyN + 1
+                local dq = q0 - q1
+                if dq > 0 and pts[i][2] >= pts[i - 1][2] * 0.98 then
+                    buyDrop = buyDrop + dq; buyN = buyN + 1
+                    if dq > biggest then biggest = dq end
                 end
             end
         end
         if hours >= 12 and usable >= 2 then
-            if allDrop / hours * 24 < 1 then
-                out.kind, out.label, out.why = "slow", "slow", "Supply barely changes between scans."
-            elseif buyN == 0 then
-                out.kind, out.label = "unclear", "unclear"
-                out.why = "Supply fell, but the price did not rise, which fits expiring or cancelled listings as well as sales."
-            elseif buyN < 2 or biggest >= buyDrop * 0.7 then
-                out.kind, out.label = "burst", "one burst"
-                out.perDay = buyDrop / hours * 24
-                out.why = "Most of the drop came from one stretch between scans, which looks like one buyer, not steady demand."
-            else
-                out.kind, out.perDay = "steady", buyDrop / hours * 24
-                out.label = ("steady ~%.0f/day"):format(out.perDay)
-                out.why = ("Supply fell with the price rising in %d separate stretches, about %.0f a day (a guess: an addon cannot see who bought)."):format(buyN, out.perDay)
-            end
+            local supply = supplyN > 0 and supplySum / supplyN or 0
+            out.marketPerDay = buyDrop / hours * 24
+            out.supply = supply
+            out.turnover = supply > 0 and out.marketPerDay / supply or 0
+            out.burst = (buyN < 2 or biggest >= buyDrop * 0.7) and buyDrop > 0
         end
-        -- price far above its usual level: a spike often falls back
         if #pts >= 4 then
             local ps = {}
             for _, e in ipairs(pts) do ps[#ps + 1] = e[2] end
             table.sort(ps)
             local med = ps[floor((#ps + 1) / 2)]
-            local cur = pts[#pts][2]
             out.usual = med
+            local cur = pts[#pts][2]
             if med > 0 and cur >= med * (1 + SPIKE) then out.spike = cur / med - 1 end
         end
     end
-    if out.spike then
-        if out.kind == "steady" then
-            out.label = out.label .. (" (+%.0f%%)"):format(out.spike * 100)
-            out.why = out.why .. (" The price is %.0f%% above its usual level over the last 2 weeks; spikes often fall back."):format(out.spike * 100)
-        else
-            -- a jump with no steady buying behind it: many listings at the new price usually means sellers copying each other
-            out.kind = "spike"
-            out.label = ("spike +%s%%"):format(floor(out.spike * 100))
-            out.why = ("The price is %.0f%% above its usual level over the last 2 weeks and nothing shows it selling at that price. Leveling players, expiring cheap listings or sellers copying each other can all do this. Profit is figured at the usual price instead."):format(out.spike * 100)
-        end
+
+    -- grade: your own results when there are enough, otherwise the market
+    local fair = o.expFair + o.expUnknown * 0.5
+    if o.sales >= 1 and (o.sold + fair) >= 5 then
+        out.basis = "you"
+        out.sellThrough = o.sold / (o.sold + fair)
+        out.grade = (out.sellThrough >= 0.6 and "good") or (out.sellThrough >= 0.3 and "moderate") or "bad"
+    elseif out.turnover then
+        out.basis = "market"
+        local t = out.turnover
+        out.grade = (t >= 0.10 and "good") or (t >= 0.03 and "moderate") or "bad"
+        if out.burst and out.grade == "good" then out.grade = "moderate" end
     end
-    if sold + expired > 0 then
-        out.own = ("you: %d sold, %d expired"):format(sold, expired)
-        out.why = out.why .. (" Your own listings: %d sold, %d expired unsold%s%s."):format(sold, expired, medH and (", sold ones took about %.0f h"):format(medH) or "", (cancelled or 0) > 0 and (", %d cancelled by you (not counted as unsold)"):format(cancelled) or "")
-        if expired > sold * 2 then out.kind = "slow"; out.label = "slow for you" end
-    end
+    -- a price far above usual with nothing proving it sells: do not call it good
+    if out.spike and out.grade == "good" and out.basis == "market" then out.grade = "moderate" end
+    out.underPriced = o.expCut > 0 and o.expCut >= fair     -- most expiries were undercuts: lower the price, not the item
+
+    -- older fields
+    out.label = GRADE_LABEL[out.grade]
+    out.kind = (out.spike and out.grade ~= "good" and "spike") or (out.grade == "good" and "steady") or (out.grade == "bad" and "slow")
+        or (out.grade == "moderate" and (out.burst and "burst" or "unclear")) or "unknown"
+    out.perDay = out.marketPerDay
+    out.why = (out.basis == "you" and ("You sold %d of %d at a fair price in 30 days."):format(o.sold, floor(o.sold + fair + 0.5)))
+        or (out.basis == "market" and ("About %.0f a day leave the auction house (whole server, an estimate)."):format(out.marketPerDay or 0))
+        or "Not enough scans or sales yet."
     return out
 end
 
@@ -614,11 +655,12 @@ function M:Suggestions()
             local risk = r.points >= 3 and ("Prices moved enough over 2 weeks that profit could range from %s to %s."):format(gold(r.low), gold(r.high))
                 or "Not enough price history yet to say how much this could swing."
             local dm = r.demand
-            local speed = (dm and dm.kind ~= "unknown") and ("Selling speed: " .. dm.why) or "Not enough scans yet to estimate how fast it sells."
+            local speed = "Selling: " .. ((self.SpeedWord and (self:SpeedWord(dm))) or dm.label or "Unknown") .. "."
             out[#out + 1] = {
                 kind = "craft", rid = r.id, conf = conf, rank = r.profit,
-                title = ("Craft %s"):format(r.name or nm(r.out)),
-                body = ("About %s profit per craft (materials %s, after the auction cut). %s %s"):format(gold(r.profit), gold(r.cost), risk, speed),
+                title = (r.name or nm(r.out)),
+                body = ("Crafting cost: %s\nProfit: |cff73d98c+%s|r per craft (after the auction cut)"):format(gold(r.cost), gold(r.profit)),
+                more = risk .. " " .. speed,
             }
         end
     end
@@ -634,8 +676,8 @@ function M:Suggestions()
         if r.profit < 0 and r.ahMats > 0 and shown < 6 then
             shown = shown + 1
             out[#out + 1] = { kind = "sellraw", rid = r.id, conf = conf, rank = -r.profit / 10,
-                title = ("Sell the materials, do not craft %s"):format(r.name or nm(r.out)),
-                body = ("Crafting loses about %s per item at current prices, so the materials are worth more sold as they are."):format(gold(-r.profit)) }
+                title = (r.name or nm(r.out)),
+                body = ("Crafting cost: %s\nProfit: |cffff6060-%s|r per craft (after the auction cut)"):format(gold(r.cost), gold(-r.profit)) }
         end
     end
     if #out == 0 then

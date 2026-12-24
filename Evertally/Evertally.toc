@@ -6,7 +6,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Compass_01
 ## X-License: MIT
 ## OptionalDeps: QuestieDB, Questie, TomTom
-## Version: 0.29.1
+## Version: 0.39.5
 ## SavedVariables: EvertallyDB
 ## SavedVariablesPerCharacter: EvertallyCharDB
 
@@ -44,6 +44,7 @@ ZonesUI.lua
 HandyUI.lua
 Mixer.lua
 Roll.lua
+Mail.lua
 Minimap.lua
 Pulse.lua
 FishingUI.lua

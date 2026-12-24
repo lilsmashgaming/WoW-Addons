@@ -167,6 +167,9 @@ SlashCmdList["EVERTALLY"] = function(msg)
         if arg == "probe" then ns.Pad.Probe() return end
         if arg == "find" then ns.Pad.Find() return end
         if arg == "layouts" then ns.Pad.PrintLayouts() return end
+        if arg == "big" or arg == "menu" then ns.Pad:ShowBig() return end
+        if arg == "panels" then ns.Nav.ControlScreen() return end
+        if arg == "test" then ns.navTest = not ns.navTest; ns:Print(ns.navTest and "Button test on. Open an Evertally window in Wayfarer mode and press buttons; each one is listed here. /et pad test again to stop." or "Button test off.") return end
         ns.Pad:Toggle()
     elseif cmd == "padscale" then
         -- /et padscale 1.3 sets the size of the gamepad action bar; /et padscale reset puts it back; /et padscale shows the current one.
@@ -212,6 +215,8 @@ SlashCmdList["EVERTALLY"] = function(msg)
         if ns.Hub then ns.Hub:Open("cleanup") end
     elseif cmd == "roll" or cmd == "dice" then
         if ns.Roll then ns.Roll.Slash(msg:match("^%S+%s+(.+)$") or "") end
+    elseif cmd == "mail" then
+        if ns.Mail then ns.Mail.Slash(msg:match("^%S+%s+(.+)$") or "") end
     elseif cmd == "volume" or cmd == "mixer" or cmd == "sound" then
         if ns.Mixer then ns.Mixer.Toggle() end
     elseif cmd == "scansound" then

@@ -890,7 +890,7 @@ function UI:Create()
                 UI.collapsed[item.key] = not UI.collapsed[item.key]
                 UI:RefreshQuests(true)
             elseif item.kind == "hub" then
-                Z:Waypoint(item.loc)
+                Z:Waypoint(item.loc, true)
             elseif item.kind == "quest" then
                 local e = item.e
                 if button == "RightButton" then
@@ -900,9 +900,9 @@ function UI:Create()
                     end
                 elseif e.state == "log" then
                     Z:Waypoint(e.loc, false)            -- keep the waypoint, but show the quest itself
-                    if not Z:OpenQuest(e.rec.id) then Z:Waypoint(e.loc) end
+                    if not Z:OpenQuest(e.rec.id) then Z:Waypoint(e.loc, true) end
                 else
-                    Z:Waypoint(e.loc)
+                    Z:Waypoint(e.loc, true)
                 end
             end
         end,

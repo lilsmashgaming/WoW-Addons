@@ -84,6 +84,7 @@ function M:ReadOwned()
             local e = s.seen[key]
             if not e then e = { id = r.id, first = t }; s.seen[key] = e end
             e.last = t
+            if r.buyout and r.buyout > 0 and (r.n or 0) > 0 then e.unit = r.buyout / r.n end
             if r.sold and not e.sold then
                 e.sold = true
                 local sp = s.speed[r.id] or {}
@@ -317,9 +318,9 @@ function M:MineTip(owner, row)
     else
         GameTooltip:AddLine("This item was not in your last price scan, so there is nothing to compare with.", 0.8, 0.8, 0.85, true)
     end
-    local sold, expired, med, canc = self:OwnRecord(row.id)
-    if sold + expired > 0 then
-        GameTooltip:AddLine(("Your record: %d sold, %d expired unsold%s%s."):format(sold, expired, med and (", sold ones took about %.0f h"):format(med) or "", (canc or 0) > 0 and (", %d cancelled"):format(canc) or ""), 0.75, 0.75, 0.8, true)
+    local o = self:OwnStats(row.id)
+    if o.sold + o.expired > 0 then
+        GameTooltip:AddLine(("Last 30 days: %d sold, %d expired%s."):format(o.sold, o.expired, o.expCut > 0 and (" (%d of those while undercut)"):format(o.expCut) or ""), 0.75, 0.75, 0.8, true)
     end
     GameTooltip:Show()
 end

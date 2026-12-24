@@ -306,10 +306,7 @@ local TABS = { { "notes", "My notes" }, { "find", "Find" } }
 local ROW_H = 44
 local DARK = { 0.03, 0.03, 0.05 }
 
-local NOTE_SORTS = { { "near", "Sort: Nearest" }, { "map", "Sort: By map" }, { "name", "Sort: A to Z" } }
-local FIND_SORTS = { { "near", "Sort: Nearest" }, { "rank", "Sort: Best rank" }, { "zone", "Sort: By zone" } }
-local RANKS = { { nil, "All ranks" }, { 5, "Master" }, { 4, "Artisan" }, { 3, "Expert" }, { 2, "Journeyman" }, { 1, "Apprentice" } }
-local TIER_ICON = { [1] = "bronze", [2] = "silver", [3] = "gold", [4] = "platinum", [5] = "crown", [6] = "crown" }
+local NOTE_SORTS = { { "map", "Sort: By map" }, { "near", "Sort: Nearest" }, { "name", "Sort: A to Z" } }
 local TIER_COL = { [1] = "ffb87333", [2] = "ffc0c0c8", [3] = "ffffd24a", [4] = "ffa8e6ff", [5] = "ffff9a3c", [6] = "ffff9a3c" }
 
 local function nextOf(list, cur)
@@ -369,15 +366,6 @@ local function distText(d)
     return "|cff6a6a74elsewhere|r"
 end
 
-local function serviceIcon(r)
-    if r.tier and r.tier > 0 then return Art.icon(TIER_ICON[r.tier] or "gold", 30) end
-    if r.class then return Art.icon("star", 30) end
-    if r.flight then return Art.icon("flight", 30) end
-    if r.bank or r.ah or r.vendor then return Art.icon("coin", 30) end
-    if r.trainer then return Art.icon("crown", 30) end
-    return Art.icon("pin", 30)
-end
-
 local function noteItems(self)
     local items = {}
     local curMap
@@ -388,15 +376,16 @@ local function noteItems(self)
             items[#items + 1] = { note = n, layer = layer, clickable = true, dist = M:NoteDist(n, pw) }
         end
     end)
-    local sort = self.noteSort or "near"
+    local sort = self.noteSort or "map"
+    local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     table.sort(items, function(a, b)
-        if sort == "near" then
-            local da, db = a.dist or math.huge, b.dist or math.huge
-            if da ~= db then return da < db end
-        end
-        if sort ~= "name" then
-            local ma, mb = M:MapName(a.note.map), M:MapName(b.note.map)
+        if sort == "map" and (a.note.map == here) ~= (b.note.map == here) then return a.note.map == here end
+        local da, db = a.dist or math.huge, b.dist or math.huge
+        local ma, mb = M:MapName(a.note.map), M:MapName(b.note.map)
+        if sort == "near" and da ~= db then return da < db end
+        if sort == "map" then
             if ma ~= mb then return ma < mb end
+            if da ~= db then return da < db end
         end
         return (a.note.title or "") < (b.note.title or "")
     end)
@@ -433,7 +422,7 @@ function UI:Create()
     close:SetTip("Close", "Esc closes it too. Reopen with /et pin or from the Waymarks button on the world map.")
 
     self.scope, self.onlyHere = "both", false
-    self.noteSort, self.findSort = self.noteSort or "near", self.findSort or "near"
+    self.noteSort = self.noteSort or "map"
     self.tabBtns = {}
     for i, t in ipairs(TABS) do
         local b = W.Button(f, t[2], 110, function() UI:SelectTab(t[1]) end)
@@ -500,121 +489,7 @@ function UI:Create()
     ft:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
     ft:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
     self.tabs.find = ft
-    self.findCat = self.findCat or "item"
-    local CAT_W = 184
-    ft.cats = W.List(ft, CAT_W, #M.FIND * 22, {
-        rowHeight = 22,
-        render = function(row, item)
-            local sel = (item.key == UI.findCat)
-            row.left:SetText(item.label)
-            row.left:ClearAllPoints()
-            row.left:SetPoint("LEFT", row, "LEFT", 12, 0)
-            row.left:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-            row.hl:SetColorTexture(1, 1, 1, sel and 0.10 or 0)
-            row.bar:ClearAllPoints()
-            row.bar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
-            row.bar:SetSize(3, 20)
-            row.bar:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
-            row.bar:SetShown(sel)
-            row.left:SetTextColor(sel and GOLD[1] or 0.85, sel and GOLD[2] or 0.85, sel and GOLD[3] or 0.88)
-        end,
-        onClick = function(item) UI.findCat = item.key; UI.findTier = nil; UI:RefreshFind() end,
-    })
-    ft.cats:SetPoint("TOPLEFT", ft, "TOPLEFT", 20, -80)
-    ft.cats:SetItems((function() local t = {}; for i, c in ipairs(M.FIND) do t[i] = { key = c.key, label = c.label, clickable = true } end return t end)())
-
-    local RX = 20 + CAT_W + 14
-    local RW = FRAME_W - RX - 20
-    ft.search = W.EditBox(ft, RW - 130 - 160 - 12, function() return "" end, function() end)
-    ft.search:SetPoint("TOPLEFT", ft, "TOPLEFT", RX + 4, -80)
-    ft.search:SetScript("OnTextChanged", function(_, user) if user then UI:RefreshFind() end end)
-    ft.searchHint = ft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ft.searchHint:SetPoint("LEFT", ft.search, "LEFT", 8, 0)
-    ft.searchHint:SetText("|cff6a6a74Search name, rank or zone|r")
-    ft.search:HookScript("OnTextChanged", function(self) ft.searchHint:SetShown(self:GetText() == "") end)
-    ft.sortBtn = W.Button(ft, "", 130, function() UI.findSort = nextOf(FIND_SORTS, UI.findSort); UI:RefreshFind() end)
-    ft.sortBtn:SetPoint("LEFT", ft.search, "RIGHT", 10, 0)
-    ft.sortBtn:SetTip("Sort", { "Click to cycle:", "Nearest: closest to where you stand first.", "Best rank: Master before Apprentice.", "By zone: grouped alphabetically." })
-    ft.facBtn = W.Button(ft, "", 150, function() M.db.ownFaction = not M.db.ownFaction; UI:RefreshFind() end)
-    ft.facBtn:SetPoint("LEFT", ft.sortBtn, "RIGHT", 6, 0)
-    ft.facBtn:SetTip("Faction filter", "Hides NPCs only the other faction can use. Turn off to see everything.")
-    ft.sortBtn:SetHeight(24); ft.facBtn:SetHeight(24)
-
-    -- rank chips (professions only)
-    ft.chips = {}
-    local cx = RX
-    for i, rk in ipairs(RANKS) do
-        local w = (i == 1) and 78 or 84
-        local b = W.Button(ft, rk[2], w, function() UI.findTier = rk[1]; UI:RefreshFind() end)
-        b:SetHeight(22)
-        b:SetPoint("TOPLEFT", ft, "TOPLEFT", cx, -112)
-        b.tier = rk[1]
-        cx = cx + w + 6
-        ft.chips[i] = b
-    end
-    ft.hint = ft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ft.hint:SetPoint("TOPLEFT", ft, "TOPLEFT", RX + 4, -116)
-    ft.hint:SetWidth(RW)
-    ft.hint:SetJustifyH("LEFT")
-    ft.hint:SetTextColor(0.6, 0.6, 0.66)
-
-    ft.results = W.List(ft, RW, 9 * ROW_H, {
-        rowHeight = ROW_H,
-        rightClick = true,
-        render = function(row, r)
-            local nameCol = (r.tier and r.tier > 0) and ("|c" .. (TIER_COL[r.tier] or "ffffd24a")) or "|cffffffff"
-            local zone = Z:ZoneName(r.zone) or "?"
-            if r.itemName then
-                paintRich(row, r.idx or 0, serviceIcon(r),
-                    "|cff7fd0ff" .. r.itemName .. "|r",
-                    r.name .. ((r.sub ~= "") and (" |cff9a9aa5(" .. r.sub .. ")|r") or "") .. (r.more and (" |cff9a9aa5+" .. r.more .. " more vendors|r") or ""),
-                    distText(r.dist),
-                    ("|cffb8b8c0%s  %.0f, %.0f|r"):format(zone, r.x, r.y))
-                return
-            end
-            paintRich(row, r.idx or 0, serviceIcon(r),
-                r.name,
-                (r.sub ~= "") and (nameCol .. r.sub .. "|r") or "",
-                distText(r.dist),
-                ("|cffb8b8c0%s  %.0f, %.0f|r"):format(zone, r.x, r.y))
-        end,
-        onClick = function(r, button, row)
-            if button == "RightButton" then
-                local function save(layer)
-                    local map = M:ServiceMap(r)
-                    if not map then ns:Print("The client has no map for that spot; I can't save it as a note."); return end
-                    M:Add(layer, { map = map, x = r.x / 100, y = r.y / 100, cat = r.itemName and "vendor" or "trainer",
-                        title = r.itemName and (r.itemName .. " (" .. r.name .. ")") or r.name, text = r.itemName and ("Sold by " .. r.name) or (r.sub ~= "" and r.sub or "") })
-                    ns:Print("Saved a note for " .. r.name .. ".")
-                end
-                ns.Menu:Open(row, {
-                    { text = r.name, header = true },
-                    { text = "Set waypoint / open map", onClick = function() Z:Waypoint(M:ServiceLoc(r)) end },
-                    { text = "Save as note (Shared)", onClick = function() save("shared") end },
-                    { text = "Save as note (This character)", onClick = function() save("char") end },
-                })
-            else
-                Z:Waypoint(M:ServiceLoc(r))
-            end
-        end,
-        onEnter = function(r, row)
-            W.ShowTip(row, function(tt)
-                if r.itemName then tt:AddLine(r.itemName, 0.5, 0.82, 1); tt:AddLine("Sold by " .. r.name, 1, 0.82, 0) else tt:AddLine(r.name, 1, 0.82, 0) end
-                if r.sub ~= "" then tt:AddLine(r.sub, 0.9, 0.9, 0.9) end
-                tt:AddLine((Z:ZoneName(r.zone) or "?") .. (r.area ~= r.zone and (", " .. (Z:ZoneName(r.area) or "")) or "") .. ("  %.1f, %.1f"):format(r.x, r.y), 0.7, 0.7, 0.75)
-                local dt = M.FormatDist(r.dist)
-                if dt then tt:AddLine(dt .. " away (straight line)", 1, 0.82, 0.29) end
-                tt:AddLine("Left-click: waypoint and open the map", 0.45, 0.45, 0.5)
-                tt:AddLine("Right-click: save as a note", 0.45, 0.45, 0.5)
-            end)
-        end,
-        onLeave = W.HideTip,
-    })
-    ft.results:SetPoint("TOPLEFT", ft, "TOPLEFT", RX, -144)
-    ft.empty = ft:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    ft.empty:SetPoint("CENTER", ft.results, "CENTER", 0, 0)
-    ft.empty:SetWidth(400)
-    ft.empty:SetTextColor(0.6, 0.6, 0.66)
+    UI:BuildFind(ft)
 
     self.foot = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     self.foot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 22, 14)
@@ -629,31 +504,317 @@ function UI:SelectTab(key)
     self:Refresh()
 end
 
-function UI:RefreshFind()
+---------------------------------------------------------------------
+-- Find: a tree of categories on the left, collapsible groups of results on the right
+---------------------------------------------------------------------
+local SIDE_W, SIDE_ROW, SIDE_ROWS = 206, 24, 20
+local RES_ROW, RES_ROWS = 40, 11
+local MODE_LABEL = { zone = "Group: by zone", rank = "Group: by rank", level = "Group: by level", near = "Nearest first", kind = "Group: by type", item = "Group: by item" }
+local RANK_RGB = { [1] = { 0.72, 0.45, 0.20 }, [2] = { 0.75, 0.75, 0.78 }, [3] = { 1, 0.82, 0.29 }, [4] = { 0.66, 0.90, 1 }, [5] = { 1, 0.60, 0.24 }, [6] = { 1, 0.60, 0.24 } }
+
+local function icon(name, fallback, size)
+    local s = name and Art.icon(name, size) or ""
+    if s == "" then s = Art.icon(fallback or "pin", size) end
+    return s
+end
+
+local function iconName(r)
+    if r.dungeon then return r.raid and "skull" or "lock" end
+    if r.trainer and r.prof then return "prof:" .. r.prof end
+    if r.trainer and r.class then return "class:" .. r.class end
+    if r.flight then return "flight" elseif r.inn then return "inn" elseif r.stable then return "stable"
+    elseif r.bank then return "bag" elseif r.ah then return "flip" elseif r.repair then return "repair"
+    elseif r.trainer then return "log" elseif r.vendor then return "coin" end
+    return "pin"
+end
+
+local function myClass()
+    if not UnitClass then return nil end
+    local _, c = UnitClass("player")
+    return c and (c:sub(1, 1) .. c:sub(2):lower())
+end
+
+local function sideItems(counts)
+    local out, mine = {}, myClass()
+    for _, node in ipairs(M.TREE) do
+        if node.group then
+            local open = M.db.treeOpen == node.group
+            out[#out + 1] = { group = node.group, label = node.label, icon = node.icon, open = open, clickable = true }
+            if open then
+                local kids = {}
+                for _, k in ipairs(node.kids) do kids[#kids + 1] = k end
+                if node.group == "class" and mine then       -- your class on top
+                    table.sort(kids, function(a, b)
+                        local am, bm = a.label == mine, b.label == mine
+                        if am ~= bm then return am end
+                        return a.label < b.label
+                    end)
+                end
+                for _, k in ipairs(kids) do
+                    out[#out + 1] = { key = k.key, label = k.label, icon = k.icon, child = true, count = counts[k.key], mine = k.label == mine, clickable = true }
+                end
+            end
+        else
+            out[#out + 1] = { key = node.key, label = node.label, icon = node.icon, count = counts[node.key], clickable = true }
+        end
+    end
+    return out
+end
+
+local function renderSide(row, item)
+    local sel = item.key and item.key == M.db.findCat
+    row.hl:SetColorTexture(1, 1, 1, sel and 0.11 or 0)
+    row.item.selected = sel
+    row.bar:ClearAllPoints()
+    row.bar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
+    row.bar:SetSize(3, SIDE_ROW - 2)
+    row.bar:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+    row.bar:SetShown(sel and true or false)
+    local mark = ""
+    if item.group then mark = item.open and "|TInterface\\Buttons\\UI-MinusButton-Up:14|t " or "|TInterface\\Buttons\\UI-PlusButton-Up:14|t " end
+    row.left:ClearAllPoints()
+    row.left:SetPoint("LEFT", row, "LEFT", item.child and 24 or 8, 0)
+    row.left:SetPoint("RIGHT", row, "RIGHT", -38, 0)
+    row.left:SetText(mark .. icon(item.icon, "pin", 16) .. " " .. item.label .. (item.mine and " |cffffd24a*|r" or ""))
+    if sel then row.left:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    elseif item.group then row.left:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    else row.left:SetTextColor(0.86, 0.86, 0.9) end
+    row.right:SetText(item.count and ("|cff77777f" .. item.count .. "|r") or "")
+end
+
+local function buildRow(row)
+    if row.fx then return row end
+    local x = {}
+    row.fx = x
+    x.band = row:CreateTexture(nil, "BACKGROUND")
+    x.band:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
+    x.band:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 1)
+    x.stripe = row:CreateTexture(nil, "ARTWORK")
+    x.stripe:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
+    x.stripe:SetSize(3, RES_ROW - 4)
+    local w = row:GetWidth()
+    if not w or w <= 0 then w = 560 end
+    local function fs(font, point, px, py, width, just)
+        local l = row:CreateFontString(nil, "OVERLAY", font)
+        l:SetPoint(point, row, point, px, py)
+        l:SetWidth(width)
+        l:SetJustifyH(just or "LEFT")
+        l:SetWordWrap(false)
+        return l
+    end
+    x.ico = fs("GameFontHighlight", "LEFT", 10, 0, 30)
+    x.name = fs("GameFontNormal", "TOPLEFT", 46, -5, w - 46 - 100)
+    x.sub = fs("GameFontHighlightSmall", "BOTTOMLEFT", 46, 5, w - 46 - 200)
+    x.dist = fs("GameFontNormal", "TOPRIGHT", -12, -5, 90, "RIGHT")
+    x.place = fs("GameFontHighlightSmall", "BOTTOMRIGHT", -12, 5, 195, "RIGHT")
+    x.title = fs("GameFontNormalLarge", "LEFT", 34, 0, w - 34 - 210)
+    x.meta = fs("GameFontHighlightSmall", "RIGHT", -12, 0, 205, "RIGHT")
+    x.mark = row:CreateTexture(nil, "OVERLAY")
+    x.mark:SetSize(18, 18)
+    x.mark:SetPoint("LEFT", row, "LEFT", 9, 0)
+    return row
+end
+
+local function renderResult(row, r)
+    buildRow(row)
+    local x = row.fx
+    row.hl:SetColorTexture(1, 1, 1, 0)
+    local head = r.header and true or false
+    for _, k in ipairs({ "ico", "name", "sub", "dist", "place" }) do x[k]:SetShown(not head) end
+    x.title:SetShown(head); x.meta:SetShown(head); x.mark:SetShown(head)
+    if head then
+        x.stripe:Hide()
+        x.band:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], r.here and 0.26 or 0.11)
+        x.mark:SetTexture(r.open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+        x.title:SetText((r.title or "?") .. (r.here and "  |cff73d98c(you are here)|r" or ""))
+        local near = M.FormatDist(r.dist)
+        x.meta:SetText(("%d%s"):format(r.count, near and ("   |cffffd24a" .. near .. "|r") or (r.here and "" or "   |cff6a6a74elsewhere|r")))
+        return
+    end
+    x.band:SetColorTexture(1, 1, 1, (r.idx or 0) % 2 == 0 and 0.035 or 0)
+    local rgb = RANK_RGB[r.tier or 0]
+    if r.dungeon then rgb = r.raid and { 0.85, 0.35, 0.35 } or { 0.40, 0.65, 1 } end
+    x.stripe:SetShown(rgb and true or false)
+    if rgb then x.stripe:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.9) end
+    x.ico:SetText(icon(iconName(r), r.class and "crown" or "pin", 26))
+    local sub = r.sub or ""
+    if r.tier and r.tier > 0 then sub = "|c" .. (TIER_COL[r.tier] or "ffffd24a") .. sub .. "|r" end
+    local name = r.name
+    if r.itemName then sub = sub .. (r.more and ("  |cff9a9aa5+" .. r.more .. " more vendors|r") or "") end
+    if r.dungeon and UnitLevel then                       -- colour by how the level range compares with you
+        local lv = UnitLevel("player") or 1
+        local c = (r.lo == 99 and "ffffffff") or (lv > r.hi and "ff9d9d9d") or (lv >= r.lo and "ff73d98c") or "ffff8855"
+        name = "|c" .. c .. name .. "|r"
+    end
+    x.name:SetText(name)
+    x.sub:SetText(sub)
+    x.dist:SetText(distText(r.dist))
+    local zone = Z:ZoneName(r.area) or Z:ZoneName(r.zone) or "?"
+    x.place:SetText(("|cffb8b8c0%s  %.0f, %.0f|r"):format(zone, r.x, r.y))
+end
+
+local function saveNote(r, layer)
+    local map = M:ServiceMap(r)
+    if not map then ns:Print("The client has no map for that spot; I can't save it as a note."); return end
+    local cat = r.dungeon and "dungeon" or r.itemName and "vendor" or r.flight and "flight" or r.inn and "inn" or r.trainer and "trainer" or r.vendor and "vendor" or "other"
+    M:Add(layer, { map = map, x = r.x / 100, y = r.y / 100, cat = cat,
+        title = r.itemName and (r.itemName .. " (" .. r.name .. ")") or r.name, text = r.itemName and ("Sold by " .. r.name) or (r.sub or "") })
+    ns:Print("Saved a note for " .. r.name .. ".")
+end
+
+function UI:ClickResult(r, button, row)
+    if r.header then
+        self.open[r.key] = not r.open
+        self:RefreshFind(true)
+    elseif button == "RightButton" then
+        ns.Menu:Open(row, {
+            { text = r.name, header = true },
+            { text = "Set waypoint / open map", onClick = function() Z:Waypoint(M:ServiceLoc(r), true) end },
+            { text = "Save as note (Shared)", onClick = function() saveNote(r, "shared") end },
+            { text = "Save as note (This character)", onClick = function() saveNote(r, "char") end },
+        })
+    else
+        Z:Waypoint(M:ServiceLoc(r), true)
+    end
+end
+
+local function tipResult(r, row)
+    if r.header then return end
+    W.ShowTip(row, function(tt)
+        if r.itemName then tt:AddLine(r.itemName, 0.5, 0.82, 1); tt:AddLine("Sold by " .. r.name, 1, 0.82, 0) else tt:AddLine(r.name, 1, 0.82, 0) end
+        if r.sub ~= "" then tt:AddLine(r.sub, 0.9, 0.9, 0.9) end
+        tt:AddLine((Z:ZoneName(r.area) or "?") .. ("  %.1f, %.1f"):format(r.x, r.y), 0.7, 0.7, 0.75)
+        local dt = M.FormatDist(r.dist)
+        if dt then tt:AddLine(dt .. " away (straight line)", 1, 0.82, 0.29) end
+        if r.dungeon then tt:AddLine("Entrance location from QuestieDB.", 0.45, 0.45, 0.5) end
+        tt:AddLine("Left-click: waypoint.  Right-click: save as a note.", 0.45, 0.45, 0.5)
+    end)
+end
+
+function UI:BuildFind(ft)
+    M.db.findCat = M.db.findCat or "here"
+    M.db.findModes = M.db.findModes or {}
+    self.open = {}
+
+    ft.side = W.List(ft, SIDE_W, SIDE_ROWS * SIDE_ROW, {
+        rowHeight = SIDE_ROW,
+        render = renderSide,
+        onClick = function(item)
+            if item.group then
+                M.db.treeOpen = (M.db.treeOpen ~= item.group) and item.group or nil
+                UI:RefreshFind(true)
+            else
+                M.db.findCat = item.key
+                UI.open, UI.openAll = {}, nil
+                ft.search:SetText("")
+                UI:RefreshFind()
+            end
+        end,
+    })
+    ft.side:SetPoint("TOPLEFT", ft, "TOPLEFT", 16, -78)
+
+    local RX = 16 + SIDE_W + 10
+    local RW = FRAME_W - RX - 16
+    ft.search = W.EditBox(ft, RW - 150 - 140 - 20, function() return "" end, function() end)
+    ft.search:SetPoint("TOPLEFT", ft, "TOPLEFT", RX, -80)
+    ft.search:SetHeight(22)
+    ft.search:SetScript("OnTextChanged", function(self, user)
+        ft.searchHint:SetShown(self:GetText() == "")
+        if user then UI:RefreshFind() end
+    end)
+    ft.searchHint = ft.search:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    ft.searchHint:SetPoint("LEFT", ft.search, "LEFT", 8, 0)
+    ft.modeBtn = W.Button(ft, "", 150, function()
+        local modes = M.Modes(M.db.findCat)
+        local cur, nextMode = M.db.findModes[M.db.findCat] or modes[1], modes[1]
+        for i, m in ipairs(modes) do if m == cur then nextMode = modes[(i % #modes) + 1] end end
+        M.db.findModes[M.db.findCat] = nextMode
+        UI.open, UI.openAll = {}, nil
+        UI:RefreshFind()
+    end)
+    ft.modeBtn:SetPoint("LEFT", ft.search, "RIGHT", 10, 0)
+    ft.modeBtn:SetTip("Grouping", { "Click to change how the results are grouped.", "By zone puts the zone you are in first." })
+    ft.facBtn = W.Button(ft, "", 140, function() M.db.ownFaction = not M.db.ownFaction; UI:RefreshFind(true) end)
+    ft.facBtn:SetPoint("LEFT", ft.modeBtn, "RIGHT", 6, 0)
+    ft.facBtn:SetTip("Faction filter", "Hides NPCs only the other faction can use. Turn off to see everything.")
+    ft.modeBtn:SetHeight(24); ft.facBtn:SetHeight(24)
+
+    ft.hint = ft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    ft.hint:SetPoint("TOPLEFT", ft, "TOPLEFT", RX + 2, -112)
+    ft.hint:SetWidth(RW - 220)
+    ft.hint:SetJustifyH("LEFT")
+    ft.hint:SetWordWrap(false)
+    ft.hint:SetTextColor(0.65, 0.65, 0.72)
+
+    local function page(dir)
+        local l = ft.results
+        l.offset = l.offset + dir * (RES_ROWS - 1)
+        l:Redraw()
+    end
+    ft.allBtn = W.Button(ft, "Open all", 90, function()
+        UI.openAll = not UI.openAll
+        UI.open = {}
+        UI:RefreshFind()
+    end)
+    ft.allBtn:SetPoint("TOPRIGHT", ft, "TOPRIGHT", -16, -108)
+    ft.downBtn = W.Button(ft, "Down", 56, function() page(1) end)
+    ft.downBtn:SetPoint("RIGHT", ft.allBtn, "LEFT", -8, 0)
+    ft.upBtn = W.Button(ft, "Up", 44, function() page(-1) end)
+    ft.upBtn:SetPoint("RIGHT", ft.downBtn, "LEFT", -4, 0)
+    for _, b in ipairs({ ft.allBtn, ft.downBtn, ft.upBtn }) do b:SetHeight(20) end
+
+    ft.results = W.List(ft, RW, RES_ROWS * RES_ROW, {
+        rowHeight = RES_ROW,
+        rightClick = true,
+        render = renderResult,
+        onClick = function(r, button, row) UI:ClickResult(r, button, row) end,
+        onEnter = tipResult,
+        onLeave = W.HideTip,
+    })
+    ft.results:SetPoint("TOPLEFT", ft, "TOPLEFT", RX, -132)
+    ft.empty = ft.results:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    ft.empty:SetPoint("CENTER", ft.results, "CENTER", 0, 0)
+    ft.empty:SetWidth(420)
+    ft.empty:SetTextColor(0.6, 0.6, 0.66)
+end
+
+-- keep = true: stay scrolled where you are (opening and closing groups)
+function UI:RefreshFind(keep)
     local ft = self.tabs.find
-    local list, why, cat, note, total = M:Search(self.findCat, ft.search:GetText(), { sort = self.findSort, tier = self.findTier })
-    local isItem = self.findCat == "item"
-    ft.searchHint:SetText(isItem and "|cff6a6a74Search an item or pattern, e.g. Red Linen Bag|r" or "|cff6a6a74Search name, rank or zone|r")
+    local key = M.db.findCat
+    local modes = M.Modes(key)
+    local mode, valid = M.db.findModes[key], false
+    for _, m in ipairs(modes) do if m == mode then valid = true end end
+    if not valid then mode = modes[1] end
+    local isItem = key == "item"
+    ft.searchHint:SetText(isItem and "|cff6a6a74Search an item or pattern name|r" or "|cff6a6a74Search name, rank or zone|r")
     ft.facBtn:SetLabel(M.db.ownFaction and "My faction only" or "Both factions")
-    ft.sortBtn:SetLabel(labelOf(FIND_SORTS, self.findSort))
-    ft.cats:Redraw()
-    local isProf = cat and cat.prof
-    for _, b in ipairs(ft.chips) do b:SetShown(isProf and true or false); b:SetActive(b.tier == self.findTier) end
-    ft.hint:SetShown(not isProf)
-    if not list then
+    ft.modeBtn:SetLabel(MODE_LABEL[mode])
+    local rows, info, why, note = M:Grouped(key, ft.search:GetText(), { mode = mode, open = self.open, all = self.openAll })
+    ft.side:SetItems(sideItems(M:Counts()), true)
+    local grouped = mode ~= "near"
+    ft.allBtn:SetShown(grouped)
+    ft.allBtn:SetLabel(self.openAll and "Close all" or "Open all")
+    if not rows then
         ft.results:SetItems({})
+        ft.hint:SetText("")
         ft.empty:SetText("|cffff8855" .. tostring(why) .. "|r")
         ft.empty:Show()
         return
     end
-    for i, r in ipairs(list) do r.idx = i end
-    ft.results:SetItems(list)
-    ft.empty:SetShown(#list == 0)
-    ft.empty:SetText(isItem and (note or "No vendor sells an item with that name. Patterns dropped by monsters or taught by trainers are not sold, so they will not appear here.") or "Nothing matches. Try another rank, clear the search, or switch the faction filter.")
-    if isItem and #list > 0 and note then ft.hint:SetShown(true) end
-    local known = M:PlayerWorld() and true or false
-    ft.hint:SetText(isItem and (note or ("%d vendor spots for the best matches.  Click one for a waypoint and the map."):format(#list)) or ("%d found.  %s"):format(#list, known and "Distances are straight-line from where you stand." or "Distances appear once your position is known."))
-    if self.foot then self.foot:SetText(("%d found. Click a result for a waypoint and the map. Right-click to save it as a note."):format(#list)) end
+    local n = 0
+    for _, r in ipairs(rows) do
+        if not r.header then n = n + 1; r.idx = n; r.clickable = true end
+    end
+    ft.results:SetItems(rows, keep)
+    ft.empty:SetShown(#rows == 0)
+    ft.empty:SetText(isItem and (note or "No vendor sells an item with that name. Patterns that only drop or are only taught will not appear here.")
+        or key == "here" and "Nothing of that kind is listed for this zone. Pick a category on the left to see other zones."
+        or "Nothing matches. Clear the search or switch the faction filter.")
+    local where = info.here and ("You are in " .. info.here .. ".") or "Your zone could not be read."
+    local legend = key == "dungeon" and "  Green: your level. Grey: below. Orange: above." or ""
+    ft.hint:SetText((isItem and note) or ("%d found.  %s%s"):format(info.total, where, legend))
+    if self.foot then self.foot:SetText("Click a result for a waypoint. Right-click to save it as a note. Distances are straight-line.") end
 end
 
 function UI:Refresh()

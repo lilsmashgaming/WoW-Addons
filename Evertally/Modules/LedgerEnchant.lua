@@ -118,29 +118,38 @@ do
     f:SetScript("OnEvent", function() canDE = nil end)
 end
 
-function M:DisenchantLines(tooltip, itemID, lo)
+-- short coin text for the tooltip: whole silver is precise enough, copper only under 1 silver
+local function short(c)
+    c = floor(c + 0.5)
+    if c < 100 then return "|cffeda55f" .. c .. "c|r" end
+    c = floor(c / 100 + 0.5)
+    local g, s = floor(c / 100), c % 100
+    if g == 0 then return "|cffc7c7cf" .. s .. "s|r" end
+    return "|cffffd700" .. g .. "g|r" .. (s > 0 and (" |cffc7c7cf" .. s .. "s|r") or "")
+end
+local function span(lo, hi)
+    local a, b = short(lo), short(hi)
+    if a == b then return a end
+    return a .. " |cff8a8a94-|r " .. b
+end
+
+-- what it could turn into and what each result is worth: you get ONE of these lines
+function M:DisenchantLines(tooltip, itemID)
     local d = self:Disenchant(itemID)
     if not d then return end
-    local shift = IsShiftKeyDown and IsShiftKeyDown()
-    if d.gross <= 0 then
-        tooltip:AddLine("|cffb48cffDisenchant|r  |cff8a8a94scan the auction house to price the materials|r")
-        return
-    end
-    local net = floor(d.gross * (1 - self:Cut()))
-    local flag = d.unpriced > 0 and "|cff8a8a94 (some unpriced)|r" or ""
-    local right = "|cff9a9aa5" .. money(net) .. " after the cut|r"
-    if lo and lo > 0 then
-        local selling = floor(lo * (1 - self:Cut()))
-        if net > selling then right = "|cff73d98cbeats selling by " .. money(net - selling) .. "|r"
-        elseif net < selling then right = "|cffe8b34fselling beats it by " .. money(selling - net) .. "|r" end
-    end
-    tooltip:AddDoubleLine("|cffb48cffDisenchant|r  " .. money(floor(d.gross)) .. flag, right)
-    if shift then
-        for _, r in ipairs(d.parts) do
-            tooltip:AddDoubleLine(("  |cff9a9aa5%d%%|r %s x%s"):format(floor(r.share * 100 + 0.5), matName(self, r.id), qty(r)),
-                r.price and ("|cff9a9aa5" .. money(r.price) .. " each|r") or "|cff8a8a94not scanned|r")
+    local low, high
+    for _, r in ipairs(d.parts) do
+        if r.price then
+            local a, b = r.lo * r.price, r.hi * r.price
+            low, high = math.min(low or a, a), math.max(high or b, b)
         end
-        tooltip:AddLine("|cff8a8a94An estimate from the chances and your last scan, not a promise.|r")
+    end
+    local total = "|cff8a8a94scan the auction house for prices|r"
+    if low then total = span(low, high) .. (d.unpriced > 0 and "|cff8a8a94 +?|r" or "") end
+    tooltip:AddDoubleLine("|cffb48cffDisenchant|r", total)
+    for _, r in ipairs(d.parts) do
+        tooltip:AddDoubleLine(("  |cff9a9aa5%d%%|r  %s x%s"):format(floor(r.share * 100 + 0.5), matName(self, r.id), qty(r)),
+            r.price and span(r.lo * r.price, r.hi * r.price) or "|cff8a8a94no price|r")
     end
 end
 

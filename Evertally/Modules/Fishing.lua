@@ -118,7 +118,17 @@ function M:OnEnable()
     pcall(self.RegisterEvent, self, "PLAYER_DEAD", "OnGear")
     pcall(self.RegisterEvent, self, "PLAYER_ALIVE", "OnGear")
     pcall(self.RegisterEvent, self, "PLAYER_UNGHOST", "OnGear")
-    self.session = self.session or { t0 = nowT0(), casts = 0, catches = 0, copper = 0, seconds = 0 }
+    -- the session survives a /reload or a short logout: it only starts over after 30 minutes without fishing
+    if not self.session then
+        local f = self:Data()
+        local old = f and f.session
+        if old and old.lastAt and nowT0() - old.lastAt < 1800 then
+            self.session = old
+        else
+            self.session = { t0 = nowT0(), casts = 0, catches = 0, copper = 0, seconds = 0, lastAt = nowT0() }
+        end
+        if f then f.session = self.session end
+    end
     if self.StartWatcher then self:StartWatcher() end
 end
 
@@ -132,6 +142,7 @@ function M:OnCast(event, unit, _, spellID)
     local s = self.session
     f.total.casts = f.total.casts + 1
     s.casts = s.casts + 1
+    s.lastAt = nowT0()
     -- time spent fishing: the gaps between casts, as long as they are short
     if self.lastCast and nowT - self.lastCast < 90 then
         local gap = nowT - self.lastCast
@@ -260,6 +271,7 @@ function M:Record(g, zone)
     f.total.catches = f.total.catches + g.n
     f.total.copper = f.total.copper + value
     s.catches = s.catches + g.n; s.copper = s.copper + value
+    s.lastAt = nowT0()
     local it = f.items[g.id] or { n = 0, copper = 0 }
     it.n = it.n + g.n; it.copper = it.copper + value; it.name = g.name; it.quality = g.quality or it.quality
     it.icon = (type(g.icon) == "string" or num(g.icon)) and g.icon or it.icon
@@ -565,8 +577,20 @@ function M:SyncMacro()
     idx = okI and tonumber(idx) or 0
     if not idx or idx < 1 then return end
     local body = self:MacroBody()
+    -- the pole's name is not always loaded yet: never swap a good macro for the plain one because of that
+    if not body:find("equipped:", 1, true) then return end
     local okB, cur = pcall(GetMacroBody, idx)
-    if okB and cur ~= body then pcall(EditMacro, idx, MACRO_NAME, nil, body) end
+    if not okB or type(cur) ~= "string" then return end
+    local function norm(t) return (t:gsub("\r", ""):gsub("%s+$", "")) end
+    if norm(cur) == norm(body) then return end
+    -- write each new text once; if the game keeps reporting it differently, leave the macro alone
+    if self.macroWrote == body then return end
+    self.macroWrote = body
+    trail("fishing macro text updated")
+    -- keep the macro's own icon (passing nil can reset it on some clients)
+    local icon
+    if GetMacroInfo then local okM, _, ic = pcall(GetMacroInfo, idx); icon = okM and ic or nil end
+    pcall(EditMacro, idx, MACRO_NAME, icon, body)
 end
 
 local btn = CreateFrame("Button", "EvertallyFishBtn", UIParent, "SecureActionButtonTemplate")
@@ -645,8 +669,15 @@ function M:UpdateKeys()
         want = self:IsFishing() and ("hook:" .. (self.db.hookWith or "target")) or "cast"
         want = want .. "@" .. (self.db.fishKey or "SPACE")
     end
-    if want == self.keyState then return end
+    if want == self.keyState and want and not self:KeyLost(want) then return end
+    if want == self.keyState and not want then return end
     if InCombatLockdown and InCombatLockdown() then return end
+    if want and want == self.keyState then
+        local t = GetTime and GetTime() or 0
+        if self.keyFixAt and t - self.keyFixAt < 5 then return end      -- at most every 5 seconds
+        self.keyFixAt = t
+        trail("fishing key was cleared by something else; setting it again")
+    end
     self.keyState = want
     trail("fishing keys: " .. tostring(want) .. (self.db.softHook and " (soft-target setting)" or ""))
     -- experimental: soft-target interact is what lets one button hook a bobber on a controller; borrow it while fishing, then give it back
@@ -666,6 +697,16 @@ function M:UpdateKeys()
     end
     -- the key is borrowed, so keep a way to jump: Shift+Space while Space is the fishing key
     if key == "SPACE" and _G.SetOverrideBinding then pcall(SetOverrideBinding, btn, true, "SHIFT-SPACE", "JUMP") end
+end
+
+-- true when the fishing key no longer does what Evertally set (the game, a loading screen or controller mode can clear overrides)
+function M:KeyLost(want)
+    if not GetBindingAction then return false end
+    local key = self.db.fishKey or "SPACE"
+    local ok, act = pcall(GetBindingAction, key, true)
+    if not ok or type(act) ~= "string" or not safe(act) then return false end
+    if want:sub(1, 4) == "cast" then return not act:find("EvertallyFishBtn", 1, true) end
+    return act ~= (self.db.hookWith == "mouse" and "INTERACTMOUSEOVER" or "INTERACTTARGET")
 end
 
 local tickF, tickT = CreateFrame("Frame"), 0
@@ -746,7 +787,7 @@ function M:MakeMacro()
     return true, "The Fishing macro is on your cursor. Click an action bar slot to drop it there."
 end
 
-function M:OnWorld() self.promptAfter = (GetTime and GetTime() or 0) + 8 end
+function M:OnWorld() self.promptAfter = (GetTime and GetTime() or 0) + 8; self.keyState = nil; self.armed = nil end
 
 ---------------------------------------------------------------------
 -- Diagnostics for /et debug

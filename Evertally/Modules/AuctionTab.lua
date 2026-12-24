@@ -464,7 +464,11 @@ function M:MakePanel()
             row.left:SetPoint("RIGHT", row, "RIGHT", -96, 0)
             row.hl:SetColorTexture(1, 1, 1, (M.selected == it.id) and 0.15 or 0)
         end,
-        onClick = function(it) M:SelectItem(it.id); P.list:Redraw() end,
+        rightClick = true,
+        onClick = function(it, button, row)
+            M:SelectItem(it.id); P.list:Redraw()
+            if button == "RightButton" and M.ItemMenu then M:ItemMenu(row, it.id) end
+        end,
     })
     P.list:SetPoint("TOPLEFT", P, "TOPLEFT", 12, -114)
     P.list:SetVisible(15)

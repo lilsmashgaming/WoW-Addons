@@ -145,9 +145,10 @@ function M:PaintPage(body)
                 r.range:SetText("|cff9a9aa6not enough history|r")
             end
             local dm = e.demand
-            if dm and dm.kind ~= "unknown" then
-                local col = (dm.kind == "steady" and "|cff73d98c") or ((dm.kind == "burst" or dm.kind == "spike") and "|cffe0a050") or "|cffc8c8d0"
-                r.demand:SetText(col .. dm.label .. "|r")
+            local A = ns.Auction
+            if A and A.SpeedWord then
+                local word, col = A:SpeedWord(dm)
+                r.demand:SetText(col .. word .. "|r")
             else
                 r.demand:SetText("|cff9a9aa6unknown|r")
             end

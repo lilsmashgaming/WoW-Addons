@@ -299,6 +299,7 @@ function R.Button()
     b:SetMovable(true); b:SetClampedToScreen(true)
     b:RegisterForDrag("LeftButton")
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b.evRight = true
     b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetAllPoints(b)
     b.icon:SetTexture("Interface\\Icons\\INV_Misc_Dice_02")
     b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)

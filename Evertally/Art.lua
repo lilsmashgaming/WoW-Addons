@@ -51,6 +51,17 @@ local GAME = {
     -- Ledger
     craft = { "Interface\\Icons\\INV_Hammer_20", sure = true }, flip = { "Interface\\Icons\\INV_Misc_Coin_02", sure = true },
     sellraw = { "Interface\\Icons\\INV_Misc_Bag_08", sure = true }, info = { "Interface\\Icons\\INV_Misc_Note_01", sure = true },
+    -- Waymarks Find
+    inn = { "Interface\\Icons\\INV_Misc_Rune_01", sure = true }, stable = { "Interface\\Icons\\Ability_Hunter_BeastTaming", sure = true },
+    ["class:Warrior"] = { "Interface\\Icons\\ClassIcon_Warrior" },
+    ["class:Paladin"] = { "Interface\\Icons\\ClassIcon_Paladin" },
+    ["class:Hunter"] = { "Interface\\Icons\\ClassIcon_Hunter" },
+    ["class:Rogue"] = { "Interface\\Icons\\ClassIcon_Rogue" },
+    ["class:Priest"] = { "Interface\\Icons\\ClassIcon_Priest" },
+    ["class:Shaman"] = { "Interface\\Icons\\ClassIcon_Shaman" },
+    ["class:Mage"] = { "Interface\\Icons\\ClassIcon_Mage" },
+    ["class:Warlock"] = { "Interface\\Icons\\ClassIcon_Warlock" },
+    ["class:Druid"] = { "Interface\\Icons\\ClassIcon_Druid" },
     -- professions ("prof:<name>")
     ["prof:Mining"] = { "Interface\\Icons\\Trade_Mining", sure = true }, ["prof:Blacksmithing"] = { "Interface\\Icons\\Trade_BlackSmithing", sure = true },
     ["prof:Alchemy"] = { "Interface\\Icons\\Trade_Alchemy", sure = true }, ["prof:Enchanting"] = { "Interface\\Icons\\Trade_Engraving", sure = true },

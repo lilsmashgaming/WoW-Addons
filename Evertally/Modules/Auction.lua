@@ -8,6 +8,11 @@ local ADDON, ns = ...
 local GameTooltip = ns.OwnTooltip()          -- our own tooltip, not the game's shared one (see Util.lua)
 local F = ns.Format
 local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
+local function plain(v)
+    if v == nil then return nil end
+    if _G.issecretvalue and issecretvalue(v) then return nil end
+    return v
+end
 
 local M = ns:NewModule("auction", "Ledger", {
     short = "Ledger",
@@ -339,6 +344,7 @@ function M:ScanDone()
     self.doneAt = GetTime()
     self:ScanSound()
     self:PaintProgress()
+    if self.HotAlert and C_Timer and C_Timer.After then C_Timer.After(2, function() pcall(self.HotAlert, self) end) end
     if C_Timer and C_Timer.After then C_Timer.After(5, function() self:PaintProgress(); if self.PaintPanel then self:PaintPanel() end end) end
 end
 
@@ -528,10 +534,38 @@ function M:Tick()
     end
 end
 
+-- whenever the auction house shows its browse list (any search you type), take its lowest price and quantity per item:
+-- that is exactly what the window shows, so the tooltip and the crafting costs agree with it.
+function M:BrowseLive()
+    local C = _G.C_AuctionHouse
+    if not (C and C.GetBrowseResults) then return end
+    local ok, res = pcall(C.GetBrowseResults)
+    if not ok or type(res) ~= "table" or #res == 0 then return end
+    local p = self:Prices(true)
+    local t = now()
+    local n = 0
+    for _, r in ipairs(res) do
+        local key = type(r) == "table" and r.itemKey
+        local id = type(key) == "table" and plain(key.itemID)
+        local lo, qty = plain(r.minPrice), plain(r.totalQuantity)
+        if type(id) == "number" and type(lo) == "number" and lo > 0 then
+            local old = p.items[id]
+            local typ = (old and old[2] and old[2] >= lo) and old[2] or lo
+            p.items[id] = { lo, typ, type(qty) == "number" and qty or (old and old[3]), old and old[4], t, true }
+            if p.gone then p.gone[id] = nil end
+            n = n + 1
+        end
+    end
+    if n > 0 then p.liveAt = t end
+end
+
 -- events from the auction house while a page-by-page scan runs
 function M:OnBrowse()
     local sc = self.scan
-    if not sc or sc.mode ~= "browse" then return end
+    if not sc or sc.mode ~= "browse" then
+        if not sc then pcall(self.BrowseLive, self) end
+        return
+    end
     sc.dirty, sc.sent, sc.lastEvent = true, true, GetTime()
 end
 
@@ -551,6 +585,29 @@ end
 
 -- Is the buyout the game reports for a row the price of ONE item or of the WHOLE stack? Checked from the data itself:
 -- for the right reading the price of one item barely changes between stack sizes of the same item. Votes over all items.
+-- the same test for one item: "total", "unit", or nil when its listings cannot tell (one stack size only)
+local function itemMode(list)
+    local groups = {}
+    for _, r in ipairs(list) do
+        local g = groups[r[2]]; if not g then g = { n = 0, per = 0, raw = 0 }; groups[r[2]] = g end
+        g.n = g.n + 1; g.per = g.per + r[3] / r[2]; g.raw = g.raw + r[3]
+    end
+    local per, raw, strong = {}, {}, 0
+    for _, g in pairs(groups) do
+        if g.n >= 2 then per[#per + 1] = g.per / g.n; raw[#raw + 1] = g.raw / g.n end
+        if g.n >= 3 then strong = strong + 1 end
+    end
+    if #per < 2 then return nil end
+    local function spread(t) table.sort(t); local mid = t[ceil(#t / 2)]; if mid <= 0 then return 9 end return (t[#t] - t[1]) / mid end
+    local sTotal, sUnit = spread(per), spread(raw)
+    if sTotal < sUnit * 0.6 then return "total" end
+    -- "the price of ONE item" makes the cheapest whole stack the item's price, which is many times too high when wrong
+    -- (an item showed 1g 2s while it sold for 2s). Only on clear evidence: 3+ stack sizes seen 3+ times and a much tighter fit.
+    if strong >= 3 and sUnit < sTotal * 0.3 then return "unit" end
+    return nil
+end
+M.ItemMode = itemMode
+
 local function detectUnit(byItem)
     local votesUnit, votesTotal = 0, 0
     for _, list in pairs(byItem) do
@@ -598,8 +655,13 @@ function M:Finish()
     local items, n = {}, 0
     local mode, vTotal, vUnit = detectUnit(sc.byItem)
     sc.unitMode, sc.vTotal, sc.vUnit = mode, vTotal, vUnit
+    -- decide per item: an item's own listings settle it when they can (several stack sizes); otherwise the price is
+    -- read as the whole stack, which is how this client reports it for nearly every item. A scan-wide "per item" vote
+    -- is only trusted when it is overwhelming, so a few odd items can no longer make every price five times too high.
+    local globalUnit = (mode == "unit") and (vUnit or 0) >= 10 * math.max(1, vTotal or 0)
     for id, list in pairs(sc.byItem) do
-        local lo, typical, qty, auctions = summarize(list, mode)
+        local im = itemMode(list) or (globalUnit and "unit" or "total")
+        local lo, typical, qty, auctions = summarize(list, im)
         items[id] = { lo, typical, qty, auctions }
         n = n + 1
     end
@@ -635,11 +697,6 @@ end
 -- Live prices: when YOU look at an item in the game's own Buy or Sell tab, the game hands over the current list for it.
 -- Evertally only reads what arrives (it never sends a search), and keeps it as a fresh price for that item.
 ---------------------------------------------------------------------
-local function plain(v)
-    if v == nil then return nil end
-    if _G.issecretvalue and issecretvalue(v) then return nil end
-    return v
-end
 
 function M:OnLive(event, arg)
     if self.scan or not self.isOpen then return end
@@ -745,8 +802,8 @@ end
 --   whole hours since 1970. A scan within HIST_GAP hours of the last point replaces it, so scanning a lot does not
 --   pile up points. Points older than the "days to keep" option are dropped at each scan.
 ---------------------------------------------------------------------
-local HIST_GAP = 0.5          -- scans closer together than this replace the previous point (hours)
-local RECENT_H, RECENT_GAP = 48, 0.5      -- last 2 days: a point every half hour at most
+local HIST_GAP = 0.2          -- scans closer together than this replace the previous point (hours)
+local RECENT_H, RECENT_GAP = 48, 0.25     -- last 2 days: a point every quarter hour at most
 local MID_H, MID_GAP = 336, 6             -- up to 2 weeks: a point every 6 hours at most
 local OLD_GAP = 24                         -- older: one point a day
 
@@ -789,6 +846,7 @@ function M:RecordHistory(p, items)
     -- compare this scan with what was known before and update every item's usual price (LedgerInsight.lua); this runs before the new points are
     -- written, so stats seeded from old history never count this scan twice
     if self.LearnScan then pcall(self.LearnScan, self, p, items) end
+    if self.JournalScan then pcall(self.JournalScan, self, p, items) end
     p.scanLog = p.scanLog or {}
     p.scanLog[#p.scanLog + 1] = now()
     while #p.scanLog > 30 do table.remove(p.scanLog, 1) end
@@ -796,10 +854,12 @@ function M:RecordHistory(p, items)
         local list = hist[id]
         if not list then list = {}; hist[id] = list end
         local n = #list
+        -- not listed in this scan (and the scan was whole): none left, so a sell-out is remembered as one
+        local q = (e[5] and not p.capSuspect) and 0 or (e[3] or 0)
         if n >= 3 and h - list[n - 2] < HIST_GAP then
-            list[n - 1], list[n] = e[1], e[3] or 0
+            list[n - 1], list[n] = e[1], q
         else
-            list[n + 1], list[n + 2], list[n + 3] = h, e[1], e[3] or 0
+            list[n + 1], list[n + 2], list[n + 3] = h, e[1], q
         end
         compact(list, h)
         -- drop points that are too old
@@ -981,7 +1041,7 @@ function M:GoToVendor(v)
     local Z = ns.Zones
     if not (Z and v) then return end
     if Z.BuildIndex then pcall(Z.BuildIndex, Z) end
-    Z:Waypoint({ npc = v.name, area = v.area, x = v.x, y = v.y })
+    Z:Waypoint({ npc = v.name, area = v.area, x = v.x, y = v.y }, true)
 end
 
 ---------------------------------------------------------------------
@@ -1060,6 +1120,7 @@ function M:TooltipLine(tooltip, itemID)
         local ok, r = pcall(self.InventoryLines, self, tooltip, itemID)
         held = ok and r or false
     end
+    if self.KeepLine then pcall(self.KeepLine, self, tooltip, id) end
     if self:TipOn("tipVendors") then
         local l, r = self:VendorSummary(itemID)
         if l then tooltip:AddDoubleLine(l, r or "") end
@@ -1129,6 +1190,7 @@ function M:MakeButton()
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    ns.navHud = ns.navHud or {}; ns.navHud[b] = true
     self.button = b
     self:PaintButton()
 end
@@ -1158,6 +1220,7 @@ function M:FirstTimeNotice()
         c:SetPoint("TOPRIGHT", AH, "TOPRIGHT", -34, -30)
         if c.SetFrameStrata then c:SetFrameStrata("FULLSCREEN_DIALOG") end
         if c.SetFrameLevel then c:SetFrameLevel(210) end
+        ns.navHud = ns.navHud or {}; ns.navHud[c] = true
         c.t = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         c.t:SetPoint("TOPLEFT", c, "TOPLEFT", 16, -10)
         c.t:SetTextColor(0.91, 0.70, 0.31)

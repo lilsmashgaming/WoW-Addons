@@ -369,7 +369,7 @@ function W.List(parent, width, height, opts)
         local b = CreateFrame("Button", nil, f)
         b:SetSize(width - 8, rowH)
         b:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -(i - 1) * rowH)
-        if opts.rightClick then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+        if opts.rightClick then b:RegisterForClicks("LeftButtonUp", "RightButtonUp"); b.evRight = true end
         b.bar = b:CreateTexture(nil, "BACKGROUND")
         b.bar:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
         b.bar:SetSize(1, rowH - 2)

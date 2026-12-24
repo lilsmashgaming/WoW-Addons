@@ -2,7 +2,159 @@
 
 All notable changes to Evertally. Newest first.
 
+## 0.39.5 - Sell tab price guard
+
+- FIXED clicking an item on the Bags page could fill the Sell tab with a price many times too high (1g 2s for an item selling at 2s), replacing the game's price a moment after it appeared. The price now comes from the live listings the Sell tab shows, one copper under the cheapest (your own listings skipped), never from an old scan.
+- NEW warning under the price box in the Sell tab, for anything you post: red when your price is far above the cheapest right now ("44x above the cheapest (2s 32c). It will likely not sell."), yellow when far below, otherwise the cheapest price in grey.
+- Ledger scan: an item's price is read as "the price of one item" only on clear evidence (3+ stack sizes, each seen 3+ times). A wrong reading made the cheapest whole stack the item's price. The next scan corrects the stored prices.
+- Not verified in game.
+
+## 0.39.4 - Mail panel
+
+- NEW mail panel beside the mailbox, with three tabs. **Send to**: everyone you might mail in one list (favourites, your characters, Battle.net friends' characters, friends, recent recipients, guild), with a search box; click a name to fill "To:", right-click to star it. Battle.net friends' characters are remembered once Evertally has seen them online, so they stay on the list after they log off. **Collect**: take everything, gold only or items only, one mail at a time; cash-on-delivery mail is never touched, mail from other players is left alone unless you tick the box, and it stops when your bags are full. **Mailboxes**: what waits on each of your characters (mails, gold, items) and a red warning when the oldest mail runs out within 3 days. `/et mail` shows or hides it, `/et mail off` stops it opening with the mailbox. Not verified in game.
+
+## 0.39.3 - Busy or slow, per item
+
+- Cash in "Gold a day" is the last 24 hours, colored against that item's own usual day (earlier 2 weeks): green 25% above, red 25% below, white about normal, grey not enough scans yet. Not verified in game.
+
+## 0.39.2 - Gold a day in Cash in
+
+- The column is now "Gold a day": the gold value of that item sold on the auction house per day (estimate). Not verified in game.
+
+## 0.39.1 - Sold a day in Cash in
+
+- Cash in shows "Sold a day" for each of your items; how many you have sits next to the name. "?" means not enough scans yet. Not verified in game.
+
+## 0.39.0 - Best sellers shows your stuff; "Cash in"
+
+- Best sellers lists only what you have (any price). The "Only mine" button switches to everything.
+- The "Bank alt" tab is now "Cash in". Not verified in game.
+
+## 0.38.1 - Keep or send, on the tooltip
+
+- Hovering a material now says "Keep: <profession>", "Needed later: <profession>" or "Send to bank". Not verified in game.
+
+## 0.38.0 - Journal: best selling days
+
+- New Deals tab "Journal": a bar for each weekday, best one in gold, and the items behind it.
+- Switch between gold sold, price, and your own sales. Click an item for its week; click again to go to it.
+- Built from your scan history and kept from now on. "Sold" is what left the auction house with the price holding, so it is an estimate. Your own sales are dated by when the mail was read.
+- Not verified in game.
+
+## 0.37.0 - Bank alt: keep or sell
+
+- "Sell my stuff" is now "Bank alt".
+- Materials your characters can still use to raise a profession say "Keep" (next 25 points) or "Keep for later", and sit at the bottom. Recipes read from AtlasLoot, including ones not learned yet.
+- Log in once on each character with professions so its skill levels are known.
+- Forever's new recipes have no grey level in AtlasLoot, so 30 points past learning is assumed. Not verified in game.
+
+
+## 0.36.0 - Farm list ranked for you
+
+- Farm dungeons is ordered by gold, how easy the fight is at your level, and trip time from where you stand using your flight paths.
+- "Best for me" hides dungeons above your level; "All dungeons" shows them. Clicking a row shows the dungeon on the map.
+- Fight is judged from level gap only; trip times are estimates. Not verified in game.
+
+
+## 0.35.0 - Deals in plain words
+
+- Four tabs named by what you do: Sell my stuff, Buy for profit, Farm dungeons, Best sellers.
+- Sell my stuff puts what is being bought up first ("Now!"), and clicking a bag item opens the Sell tab with it loaded. You press Post.
+- Buy for profit says how safe each is: Safe (vendor pays more), Maybe (cheap today), Risky (other items being bought up).
+- Not verified in game.
+
+
+## 0.34.1
+
+- "Hot now" and its chat lines show only items you have (bags, bank, mail, other characters).
+
+
+## 0.34.0 - Hot now
+
+- Deals opens on "Hot now": items whose supply was bought up since the scan before, with the price holding or rising.
+- After a scan, chat names up to three, the ones you hold first.
+- Scans 15 minutes apart are now each kept (before, two within half an hour overwrote each other), and a sold-out item is remembered as none left.
+- Expired or cancelled auctions look the same as bought ones. Not verified in game.
+
+
+## 0.33.2 - Old vendor prices
+
+- Vendor prices saved before Blizzard's 7 December change (Golem Heart 2g 50s, now 50s) are thrown away and read again.
+- Before an item is called a vendor deal, the price is asked from the game again.
+- Not verified in game.
+
+
+## 0.33.1 - Buy faster, fewer words
+
+- Clicking an item in Deals while the auction house is open goes to its buy page. You still press Buy yourself.
+- Deals hover box and column text cut down to short labels and numbers. The big percentage is now "Price now" and "Week ago".
+- Not verified in game.
+
+## 0.33.0 - Controller and keyboard everywhere in Wayfarer mode
+
+- In Wayfarer mode every Evertally window can be used with a controller or keyboard: D-pad or arrows move a gold frame, A or Enter selects, B or Escape closes, X or Backspace is right-click, Y or M moves and resizes a panel, LB/RB change page, triggers scroll. A bar at the bottom shows the buttons.
+- While a window is open it uses the arrows, Enter, Space, Tab, M and Escape; walking keys still work. Close it to get Space (jump) back.
+- On-screen keyboard for search boxes and notes.
+- Picking a place (Waymarks, Zone Guide) now opens the world map there; before, it only marked it. If the game then says an action was blocked, /reload clears it.
+- Picking an item in Deals searches the auction house while it is open; otherwise it shows the dungeon on the map (dungeon drops) or the price history. Right-click or X lists every place to go: auction search, price history, dungeon, who sells it, recipe. The price list has the same menu.
+- On-screen panels (Compass, XP and gold bar, tracker windows, Meter, toasts) are reached from the big Wayfarer screen, /et pad panels or a key binding, so they never take buttons while you play.
+- /et pad test lists the controller buttons the addon receives.
+- Not verified in game.
+
+## 0.32.0 - Wayfarer big buttons
+
+- New big Wayfarer screen for touch and controller: D-pad or left stick moves, left and right change a value, A accepts, B closes. "Take to the road" is selected when it opens.
+- Open it from the minimap right-click menu, the "Big buttons" button on the Wayfarer page, the Wayfarer key binding (which used to switch at once) or /et pad big.
+- When the screen size changes (a stream to a tablet or TV), it asks whether to take to the road or return to camp. Nothing changes until you press A or tap. It can be switched off on the big screen.
+- Not verified in game, including whether this client passes controller buttons to addon windows.
+
+## 0.31.0 - Deals, rebuilt around money
+
+- Moving (opens first): items leaving the auction house, ranked by gold per day, whether or not the price changed. Shows what you have or can make.
+- Your gold: what your characters hold and what you can craft from it, by what it would bring after the cut.
+- Buy low: vendor flips and listings far below usual, in one list (was "Vendor beats AH" and "Deals to buy").
+- "Selling high" and "Moved" are folded into these; the price change shows when you hover a row.
+- Item icons, larger rows, Up and Down buttons, and a value filter.
+- Not verified in game yet.
+
+## 0.30.2 - Disenchant ranges
+
+- Each material now shows what it would be worth, low to high, in a right-hand column.
+- The single averaged estimate is replaced by the range across every possible result.
+- Coin amounts are rounded to whole silver.
+- Not verified in game yet.
+
+## 0.30.1 - Simpler disenchant tooltip
+
+- Shows only the estimated value and what the item could disenchant into, with chances and amounts.
+- Removed the "vs selling" comparison, the price of each material and the footnote.
+- The material list no longer needs Shift.
+- Not verified in game yet.
+
+## 0.30.0 - Waymarks Find, rebuilt
+
+- Categories are a tree: Professions, Class trainers (yours first), Travel and Services open and close, with counts.
+- New: "In this zone" (the default) and "Dungeons & raids" (entrances from QuestieDB, level ranges from AtlasLoot), plus one entry per class.
+- Results sit under headers that open and close. Grouping by zone puts your zone on top; professions can also group by rank, dungeons by level.
+- Dungeon names are coloured by your level: green in range, grey below you, orange above.
+- Up, Down and Open all buttons; larger rows.
+- My notes now sorts by map by default, with your current map first.
+- Fixed: the category list ran past the bottom of the window.
+- Not verified in game yet.
+
+## 0.29.2
+- NEW Ledger > Deals > Dungeon farm: dungeon boss drops that are in your auction scan, with the price after the auction cut, drop chance where AtlasLoot has one, and the boss. "Below my level" limits it to dungeons you have outgrown. Needs the AtlasLoot addon.
+
 ## 0.29.1
+- FIXED expired auctions were counted with the wrong number: the item's icon id (132799) was read as the count, so one expired stack of 6 Blackmouth Oil showed as 132,799. The count now comes from the mail subject ("Auction expired: Blackmouth Oil (6)"), and the 62 wrong records already saved are repaired on load.
+- Selling grade rebuilt (Good / Moderate / Bad / Unknown). Your own results come first when you have them (last 30 days): items sold against items that expired at a fair price. An expiry while someone listed cheaper is now noted as undercut and does not count against the item (Ledger remembers what you listed each auction for and compares it with the market when the expiry mail arrives). Older expiries whose reason is unknown count half. With few sales of your own, the grade comes from how much of the market's supply leaves the auction house per day, shown plainly as a whole-server estimate. The hover shows the evidence: what you sold, what expired and why, the fair-price sell rate, the market estimate, the usual price, and a hint when most expiries were undercuts.
+- Ledger selling speed is one word with a colour everywhere: Good (green), Moderate (yellow), Bad (red), Unknown (grey). Item tooltips show just that word. On the Crafting page, hover a recipe for its crafting cost, profit and the selling details (sales a day, usual price, your own sold/expired).
+- Wayfarer: device profiles. The "On the road" Edit Mode layout is now a profile: each layout keeps its own Wayfarer settings (game UI scale, gamepad bar size, Compass size and rows, Evertally window size, the switches). Make one Edit Mode layout per device, pick it, set the sliders once.
+- Wayfarer turns the Talk module off on the road and back on at camp (switch on the Wayfarer page).
+- Ledger prices follow the auction window: whenever the auction house shows its list (any search), its lowest price and quantity per item are taken as the current price, so tooltips and crafting costs match what you see.
+- Crafting suggestions now read plainly: the item, Crafting cost, and Profit (+ in green, - in red) per craft. The Crafting table's Materials column is now Crafting cost. Disenchant shows +/- vs selling instead of "beats".
+- Ledger scan: whether a listing's buyout is the price of one item or the whole stack is now decided per item from its own listings, not by one vote over the whole scan. A wrong scan-wide vote could make prices several times too high (Oily Blackmouth showing 15s instead of 3s).
+- Fishing: the session count (Fish caught, Worth, Gold per hour) no longer resets to 0 on /reload. It carries over and only starts a new session after 30 minutes without fishing.
 - Dice roll: fixed "no answer" on this client, where roll lines carry a surname ("Name Surname rolls 86 (1-100)"); your own roll is now recognised and lands on the real number.
 - NEW dice button: a movable dice on screen does /roll with a slot-machine reveal. Numbers spin and tick, slow down, then land on your real roll with a pop and a burst, coloured by how good it is (grey, green, blue, purple, orange, gold), with a sound to match (level-up for a max roll, a groan for a 1). Rolls by others show too, and a board under it ranks everyone's rolls from the last minute, highest first. Right-click the dice for the range (100, 20, 6, 1000); `/et roll`, `/et roll 20`, `/et roll 5-10`, `/et roll hide|show`; also in the minimap menu.
 - The disenchanting value in item tooltips now shows only on characters that know Disenchant (have Enchanting).

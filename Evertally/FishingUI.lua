@@ -236,7 +236,7 @@ function M:Build(body)
 
     -- tiles ----------------------------------------------------------
     local tw = floor((FW - 24) / 4)
-    ui.t1 = tile(jr, 4, -148, tw, 82, "Fish caught", "Fish caught", "Everything pulled out of the water. The big number is this session; today and all time are underneath. Read from your loot window.")
+    ui.t1 = tile(jr, 4, -148, tw, 82, "Fish caught", "Fish caught", "Everything pulled out of the water. The big number is this session (it carries over a /reload and only starts over after 30 minutes without fishing); today (since midnight) and all time are underneath.")
     ui.t2 = tile(jr, 4 + (tw + 8), -148, tw, 82, "Worth", "What the catch is worth", "Each catch is priced at the vendor price or your last Ledger scan after the cut, whichever pays more. Scan the auction house to price your fish.")
     ui.t3 = tile(jr, 4 + (tw + 8) * 2, -148, tw, 82, "Gold per hour", "Gold per hour fishing", "Worth divided by the time you actually spent fishing (gaps longer than a minute and a half between casts are not counted).")
     ui.t4 = tile(jr, 4 + (tw + 8) * 3, -148, tw, 82, "Catch rate", "Catch rate", "Catches per cast. Fish that got away and junk both count as casts, so this is an estimate of your luck.")
@@ -613,6 +613,7 @@ local function makeToast()
     local H = ns.Hub
     toast = (H and H.Card) and H.Card(UIParent, 330, 84) or CreateFrame("Frame", nil, UIParent)
     toast:SetFrameStrata("DIALOG")
+    ns.navHud = ns.navHud or {}; ns.navHud[toast] = true
     toast:SetPoint("TOP", UIParent, "TOP", 0, -160)
     toast:SetMovable(true); toast:EnableMouse(true); toast:RegisterForDrag("LeftButton")
     toast:SetScript("OnDragStart", toast.StartMoving)
@@ -792,6 +793,7 @@ local function makeTracker()
     local H = ns.Hub
     tracker = (H and H.Card) and H.Card(UIParent, 310, 100) or CreateFrame("Frame", nil, UIParent)
     tracker:SetFrameStrata("MEDIUM")
+    ns.navHud = ns.navHud or {}; ns.navHud[tracker] = true
     tracker:SetClampedToScreen(true)
     tracker:SetMovable(true); tracker:EnableMouse(true); tracker:RegisterForDrag("LeftButton")
     tracker:SetScript("OnDragStart", tracker.StartMoving)

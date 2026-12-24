@@ -193,7 +193,7 @@ function M:Waypoint(note)
     local uiMap = note.map
     if TomTom and TomTom.AddWaypoint then
         if pcall(TomTom.AddWaypoint, TomTom, uiMap, note.x, note.y, { title = title }) then
-            if Z then Z:ShowMap(uiMap) end
+            if Z then Z:ShowMap(uiMap, true) end
             return true
         end
     end
@@ -203,7 +203,7 @@ function M:Waypoint(note)
     end)
     if ok then
         ns:Print(("Waypoint set: %s (%.1f, %.1f)"):format(title, note.x * 100, note.y * 100))
-        if Z then Z:ShowMap(uiMap) end
+        if Z then Z:ShowMap(uiMap, true) end
         return true
     end
     ns:Print("Couldn't set a waypoint for that note.")
@@ -245,6 +245,7 @@ local mapPins = {}
 local function newPin(parent, onClick)
     local b = CreateFrame("Button", nil, parent)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b.evRight = true
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints(b)
     b.hl = b:CreateTexture(nil, "HIGHLIGHT")
@@ -832,6 +833,283 @@ function M:ServiceMap(r)
 end
 
 ---------------------------------------------------------------------
+-- Dungeon entrances: locations from QuestieDB, level ranges from AtlasLoot when it is installed
+---------------------------------------------------------------------
+-- QuestieDB also lists later expansions; these are the ones that belong to this game
+local INSTANCES = {
+    209, 491, 717, 718, 719, 721, 722, 796, 1176, 1337, 1477, 1581, 1583, 1584, 2017, 2057, 2100, 2437, 2557,
+    16544, 16550, 16554, 16611, 16620, 16667, 16732, 16842, 16919,
+}
+local RAIDS = { 1977, 2159, 2677, 2717, 3428, 3429, 3456 }
+local ONLY = { [717] = "A", [2437] = "H" }        -- city dungeons the other faction cannot walk into
+
+local function key(s)
+    s = tostring(s or ""):gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    return (s:lower():gsub("^%s*the%s+", ""):gsub("[^%a%d]", ""))
+end
+
+-- level ranges by area id and by name
+local function atlasLevels()
+    local byId, byName = {}, {}
+    local A = _G.AtlasLoot
+    if not (A and A.ItemDB) then return byId, byName, false end
+    local addon = "AtlasLootClassic_DungeonsAndRaids"
+    if not A.ItemDB:Get(addon) then
+        local load = (_G.C_AddOns and _G.C_AddOns.LoadAddOn) or _G.LoadAddOn
+        if load then pcall(load, addon) end
+    end
+    local store = A.ItemDB:Get(addon)
+    if not store then return byId, byName, false end
+    for _, k in ipairs(A.ItemDB:GetModuleList(addon)) do
+        local c = store[k]
+        local r = c and type(c.LevelRange) == "table" and c.LevelRange
+        if r and r[2] and r[3] then
+            local name = key((c.GetName and c:GetName(true)) or c.name or k)
+            local e = (c.MapID and byId[c.MapID]) or byName[name] or { lo = r[2], hi = r[3] }
+            e.lo, e.hi = min(e.lo, r[2]), max(e.hi, r[3])      -- several wings share one entrance
+            if c.MapID then byId[c.MapID] = e end
+            byName[name] = e
+        end
+    end
+    return byId, byName, true
+end
+
+function M:Dungeons()
+    if self.dungeonList then return self.dungeonList end
+    local ix = Z and Z:BuildIndex()
+    if not ix then return {} end
+    local byId, byName, haveLevels = atlasLevels()
+    local out = {}
+    local function add(id, raid)
+        local d = ix.dungeons[id]
+        if not (d and d[1] and type(d[4]) == "table") then return end
+        local lv = byId[id] or byName[key(d[1])]
+        local sub = raid and "Raid" or "Dungeon"
+        if lv then sub = ("%s, level %d-%d"):format(sub, lv.lo, lv.hi) end
+        for _, at in ipairs(d[4]) do
+            if at[1] and at[2] and at[3] and at[2] >= 0 then
+                out[#out + 1] = { id = -id, name = d[1], sub = sub, area = at[1], zone = ix.root(at[1]), x = at[2], y = at[3],
+                    friendly = ONLY[id] or "", tier = 0, dungeon = true, raid = raid or nil,
+                    lo = lv and lv.lo or (raid and 60) or 99, hi = lv and lv.hi or (raid and 60) or 99 }
+            end
+        end
+    end
+    for _, id in ipairs(INSTANCES) do add(id, false) end
+    for _, id in ipairs(RAIDS) do add(id, true) end
+    if haveLevels then self.dungeonList = out end     -- otherwise look again next time, AtlasLoot may load late
+    return out
+end
+
+---------------------------------------------------------------------
+-- The Find tree and its grouped results
+---------------------------------------------------------------------
+M.CLASSES, M.PROF_NAMES = CLASSES, {}
+for _, p in ipairs(PROFS) do M.PROF_NAMES[#M.PROF_NAMES + 1] = p[1] end
+
+M.TREE = {
+    { key = "here", label = "In this zone", icon = "compass" },
+    { key = "dungeon", label = "Dungeons & raids", icon = "lock" },
+    { group = "prof", label = "Professions", icon = "prof:Blacksmithing", kids = {} },
+    { group = "class", label = "Class trainers", icon = "crown", kids = {} },
+    { group = "travel", label = "Travel", icon = "flight", kids = {
+        { key = "flight", label = "Flight masters", icon = "flight" }, { key = "inn", label = "Innkeepers", icon = "inn" },
+        { key = "stable", label = "Stable masters", icon = "stable" } } },
+    { group = "service", label = "Services", icon = "coin", kids = {
+        { key = "bank", label = "Bankers", icon = "bag" }, { key = "ah", label = "Auctioneers", icon = "flip" },
+        { key = "repair", label = "Repair vendors", icon = "repair" }, { key = "vendor", label = "All vendors", icon = "coin" },
+        { key = "trainers", label = "Other trainers", icon = "log" } } },
+    { key = "item", label = "Items and patterns", icon = "craft" },
+    { key = "all", label = "Everything", icon = "rail:zones" },
+}
+for _, name in ipairs(M.PROF_NAMES) do
+    local kids = M.TREE[3].kids
+    kids[#kids + 1] = { key = "prof:" .. name, label = name, icon = "prof:" .. name }
+end
+for _, c in ipairs(CLASSES) do
+    local kids = M.TREE[4].kids
+    kids[#kids + 1] = { key = "class:" .. c, label = c, icon = "class:" .. c }
+    M.FIND[#M.FIND + 1] = { key = "class:" .. c, label = c .. " trainers", test = function(r) return r.trainer and r.class == c end }
+end
+M.FIND[#M.FIND + 1] = { key = "dungeon", label = "Dungeons & raids", test = function(r) return r.dungeon end }
+M.FIND[#M.FIND + 1] = { key = "here", label = "In this zone", test = function() return true end }
+
+local function findCat(k)
+    for _, c in ipairs(M.FIND) do if c.key == k then return c end end
+end
+
+function M:FactionHides(r, fac)
+    return self.db.ownFaction and fac and r.friendly ~= "" and not r.friendly:find(fac, 1, true) and true or false
+end
+
+-- how many results each tree entry holds (faction filter applied)
+function M:Counts()
+    local svc = self:Services()
+    if not svc then return {} end
+    local fac, out = M.PlayerFaction(), {}
+    local function bump(k) out[k] = (out[k] or 0) + 1 end
+    local here = Z:CurrentZone()
+    local seen = {}
+    local function count(r)
+        if self:FactionHides(r, fac) then return end
+        if here and r.zone == here then bump("here") end
+        if r.dungeon then                          -- a place with two entrances is still one dungeon
+            if seen[r.id] then return end
+            seen[r.id] = true
+        end
+        bump("all")
+        if r.dungeon then bump("dungeon") end
+        if r.trainer and r.prof then bump("prof:" .. r.prof) end
+        if r.trainer and r.class then bump("class:" .. r.class) end
+        if r.trainer and not r.prof and not r.class then bump("trainers") end
+        for _, k in ipairs({ "flight", "inn", "stable", "bank", "ah", "repair", "vendor" }) do if r[k] then bump(k) end end
+    end
+    for _, r in ipairs(svc) do count(r) end
+    for _, r in ipairs(self:Dungeons()) do count(r) end
+    return out
+end
+
+-- which ways a category can be grouped
+function M.Modes(catKey)
+    if catKey == "here" then return { "kind", "near" } end
+    if catKey == "item" then return { "item" } end
+    if catKey == "dungeon" then return { "zone", "level", "near" } end
+    if catKey:sub(1, 5) == "prof:" then return { "zone", "rank", "near" } end
+    return { "zone", "near" }
+end
+
+local RANK_NAME = { [6] = "Grand Master", [5] = "Master", [4] = "Artisan", [3] = "Expert", [2] = "Journeyman", [1] = "Apprentice", [0] = "No rank listed" }
+local KINDS = { "Dungeons & raids", "Profession trainers", "Class trainers", "Travel", "Bank, auction and repair", "Other trainers", "Vendors" }
+local function kindOf(r)
+    if r.dungeon then return 1 end
+    if r.trainer and r.prof then return 2 end
+    if r.trainer and r.class then return 3 end
+    if r.flight or r.inn or r.stable then return 4 end
+    if r.bank or r.ah or r.repair then return 5 end
+    if r.trainer then return 6 end
+    return 7
+end
+
+-- Grouped results for the window.
+--   opts.mode: one of M.Modes(catKey);  opts.open: { [groupKey] = true/false } overrides;  opts.all: true/false opens or closes every group
+-- returns rows ({header=true,...} or records), info { total, here (zone name), groups }, error, note
+function M:Grouped(catKey, query, opts)
+    opts = opts or {}
+    local mode = opts.mode or M.Modes(catKey)[1]
+    local q = (query or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    local here = Z and Z:BuildIndex() and Z:CurrentZone() or nil
+    local list, note = {}, nil
+    if catKey == "item" then
+        local found, why, _, itemNote = self:SearchItems(query)
+        if not found then return nil, nil, why end
+        list, note = found, itemNote
+    else
+        local svc, why = self:Services()
+        if not svc then return nil, nil, why end
+        local cat = findCat(catKey) or findCat("all")
+        local fac, pw = M.PlayerFaction(), self:PlayerWorld()
+        local function take(r)
+            if not cat.test(r) or self:FactionHides(r, fac) then return end
+            if catKey == "here" and r.zone ~= here then return end
+            if q ~= "" and not (r.name:lower():find(q, 1, true) or r.sub:lower():find(q, 1, true)
+                or (Z:ZoneName(r.zone) or ""):lower():find(q, 1, true)) then return end
+            r.dist = self:ServiceDist(r, pw)
+            list[#list + 1] = r
+        end
+        for _, r in ipairs(svc) do take(r) end
+        if catKey == "dungeon" or catKey == "all" or catKey == "here" then
+            for _, r in ipairs(self:Dungeons()) do take(r) end
+        end
+    end
+
+    local FAR = math.huge
+    local function nearer(a, b)
+        local da, db = a.dist or FAR, b.dist or FAR
+        if da ~= db then return da < db end
+        if a.name ~= b.name then return a.name < b.name end
+        return a.id < b.id
+    end
+    local total, seen = 0, {}
+    for _, r in ipairs(list) do
+        if not r.dungeon or not seen[r.id] then total = total + 1 end
+        if r.dungeon then seen[r.id] = true end
+    end
+    local info = { total = total, here = here and Z:ZoneName(here) or nil, groups = 0 }
+    if mode == "near" then
+        table.sort(list, nearer)
+        return list, info, nil, note
+    end
+
+    if mode == "level" then                    -- one line per dungeon: its nearer entrance
+        local best, order = {}, {}
+        for _, r in ipairs(list) do
+            local b = best[r.id]
+            if not b then order[#order + 1] = r.id end
+            if not b or nearer(r, b) then best[r.id] = r end
+        end
+        list = {}
+        for _, id in ipairs(order) do list[#list + 1] = best[id] end
+    end
+
+    local groups, byKey = {}, {}
+    for _, r in ipairs(list) do
+        local k, title, order
+        if mode == "rank" then k, title, order = r.tier, RANK_NAME[r.tier] or "Other", -r.tier
+        elseif mode == "kind" then local n = kindOf(r); k, title, order = n, KINDS[n], n
+        elseif mode == "level" then k, title, order = r.raid and 2 or 1, r.raid and "Raids" or "Dungeons", r.raid and 2 or 1
+        elseif mode == "item" then k, title, order = r.itemId, r.itemName, #groups + 1
+        else k, title = r.zone, Z:ZoneName(r.zone) or "?" end
+        local g = byKey[k]
+        if not g then
+            g = { header = true, clickable = true, key = tostring(catKey) .. ":" .. mode .. ":" .. tostring(k), title = title, order = order,
+                here = (mode == "zone" and k == here) or nil, items = {} }
+            byKey[k] = g
+            groups[#groups + 1] = g
+        end
+        g.items[#g.items + 1] = r
+        if r.dist and (not g.dist or r.dist < g.dist) then g.dist = r.dist end
+    end
+
+    table.sort(groups, function(a, b)
+        if mode == "zone" then
+            if (a.here or false) ~= (b.here or false) then return a.here and true or false end
+            local da, db = a.dist or FAR, b.dist or FAR
+            if da ~= db then return da < db end
+            return a.title < b.title
+        end
+        return a.order < b.order
+    end)
+
+    local rows = {}
+    for i, g in ipairs(groups) do
+        if mode ~= "item" then
+            table.sort(g.items, function(a, b)
+                if mode == "zone" and a.tier ~= b.tier then return a.tier > b.tier end
+                if mode == "level" and a.lo ~= b.lo then return a.lo < b.lo end
+                if mode == "rank" and here then
+                    local ha, hb = a.zone == here, b.zone == here
+                    if ha ~= hb then return ha end
+                end
+                return nearer(a, b)
+            end)
+        end
+        local open
+        if mode == "zone" then open = g.here or (i == 1)
+        elseif mode == "kind" then open = g.order ~= 7 or #groups == 1
+        else open = true end
+        -- your own zone has nothing: also open the nearest zone that does
+        if mode == "zone" and i == 2 and groups[1].here and #groups[1].items < 3 then open = true end
+        if q ~= "" then open = true end
+        if opts.all ~= nil then open = opts.all end
+        if opts.open and opts.open[g.key] ~= nil then open = opts.open[g.key] end
+        g.open, g.count = open and true or false, #g.items
+        rows[#rows + 1] = g
+        if g.open then for _, r in ipairs(g.items) do rows[#rows + 1] = r end end
+    end
+    info.groups = #groups
+    return rows, info, nil, note
+end
+
+---------------------------------------------------------------------
 -- Enable / probe
 ---------------------------------------------------------------------
 function M:OnEnable()
@@ -843,12 +1121,17 @@ function M:OnEnable()
     end
     self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnWorld")
     self:RegisterEvent("ADDON_LOADED", "OnAddonLoaded")
+    self:RegisterEvent("ZONE_CHANGED_NEW_AREA", "OnZone")
     self:HookMinimap()
     self:HookMap()
     self.dirty = true
 end
 
 function M:OnWorld() self:HookMap(); self:HookMinimap() end
+function M:OnZone()
+    local UI = self.UI
+    if UI and UI.frame and UI.frame:IsShown() then UI.open = {}; UI:Refresh() end
+end
 function M:OnAddonLoaded(_, name) if name == "Blizzard_WorldMap" then self:HookMap() end end
 
 function M:OnDisable()

@@ -11,9 +11,9 @@ local function money(c) return (ns.Format and ns.Format.Money and ns.Format.Mone
 local function int(n) return (ns.Format and ns.Format.Int and ns.Format.Int(n)) or tostring(n) end
 
 local KIND = {
-    craft   = { 0.45, 0.85, 0.55, "Craft" },
+    craft   = { 0.45, 0.85, 0.55, "Profit" },
     flip    = { 0.91, 0.70, 0.31, "Vendor flip" },
-    sellraw = { 0.95, 0.55, 0.40, "Sell, don't craft" },
+    sellraw = { 0.95, 0.55, 0.40, "Loss" },
     info    = { 0.60, 0.66, 0.80, "Getting started" },
 }
 local CONF = { high = "High confidence", medium = "Medium confidence", low = "Low confidence" }
@@ -93,7 +93,7 @@ function M:MakePages(P)
     end
     P.tabs.mine:SetTip("Listings", "Your own auctions, and whether anyone has undercut them at your last price scan.")
     P.tabs.market:SetTip("Market", "Search any item and see its saved prices, price history and which vendors sell it.")
-    P.tabs.deals:SetTip("Deals", "Vendor prices that beat the auction house, items listed far below their own usual price, items selling high, and what moved since your last scan. Learned from every scan.")
+    P.tabs.deals:SetTip("Deals", "Where the money is: what is selling, what you hold or can craft that is worth listing, cheap things to flip, and dungeon drops worth farming.")
     P.tabs.overview:SetTip("Overview", "Suggestions from what Ledger has learned, with how sure it is and what each rests on.")
     P.tabs.crafting:SetTip("Crafting", "Profit per craft for the recipes YOUR character has learned. Open each profession window once so Ledger can read them.")
     P.tabs.sales:SetTip("Sales", "What you sold, from auction mail and vendors, and what each item earned.")
@@ -134,6 +134,7 @@ function M:MakePages(P)
             if not (GameTooltip and self.sug) then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:SetText(self.sug.rid and "Click to see this recipe" or (self.sug.item and "Click to see this item's prices") or "Suggestion", 1, 1, 1)
+            if self.sug.more then GameTooltip:AddLine(self.sug.more, 0.8, 0.8, 0.85, true) end
             GameTooltip:Show()
         end)
         c:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -160,7 +161,7 @@ function M:MakePages(P)
     c.sub = text(c, W, 12, -68, 750, { 0.65, 0.65, 0.7 })
     local cols = { { 12, 250 }, { 266, 90, "RIGHT" }, { 362, 90, "RIGHT" }, { 458, 190, "RIGHT" }, { 654, 108, "RIGHT" } }
     c.head = grid(c, W, -92, 1, cols, 16)
-    c.head:Set(1, "|cff9a9aa6Recipe|r", "|cff9a9aa6Materials|r", "|cff9a9aa6Profit|r", "|cff9a9aa6Range over 2 weeks|r", "|cff9a9aa6Selling speed|r")
+    c.head:Set(1, "|cff9a9aa6Recipe|r", "|cff9a9aa6Crafting cost|r", "|cff9a9aa6Profit|r", "|cff9a9aa6Range over 2 weeks|r", "|cff9a9aa6Selling|r")
     c.grid = grid(c, W, -112, 18, cols, 18)
     c.msg = text(c, W, 12, -120, 750, { 0.75, 0.75, 0.8 })
     c.rids = {}
@@ -174,8 +175,27 @@ function M:MakePages(P)
         b.hl = b:CreateTexture(nil, "BACKGROUND")
         b.hl:SetAllPoints(b)
         b.hl:SetColorTexture(1, 1, 1, 0)
-        b:SetScript("OnEnter", function(self) if c.rids[i] then self.hl:SetColorTexture(1, 1, 1, 0.08) end end)
-        b:SetScript("OnLeave", function(self) M:PaintFocus() end)
+        b:SetScript("OnEnter", function(self)
+            if not c.rids[i] then return end
+            self.hl:SetColorTexture(1, 1, 1, 0.08)
+            local r = c.rdata and c.rdata[i]
+            if r and GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(r.name or M:ItemName(r.out) or "Recipe", 1, 1, 1)
+                GameTooltip:AddDoubleLine("Crafting cost", money(r.cost), 0.75, 0.75, 0.8, 1, 1, 1)
+                GameTooltip:AddDoubleLine("Profit", money(r.profit), 0.75, 0.75, 0.8, r.profit > 0 and 0.45 or 0.88, r.profit > 0 and 0.85 or 0.44, r.profit > 0 and 0.55 or 0.35)
+                local word, wc = M:SpeedWord(r.demand)
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddDoubleLine("Selling", wc .. word .. "|r", 0.91, 0.70, 0.31)
+                M:SpeedDetails(GameTooltip, r.demand)
+                GameTooltip:Show()
+            end
+        end)
+        b:SetScript("OnLeave", function(self)
+            self.hl:SetColorTexture(1, 1, 1, 0)
+            M:PaintFocus()
+            if GameTooltip then GameTooltip:Hide() end
+        end)
         b:SetScript("OnClick", function() if c.rids[i] then M:FocusRecipe(c.rids[i], true) end end)
         c.grid.rows[i].btn = b
     end
@@ -281,7 +301,10 @@ function M:LedgerRefresh()
             local col = r.profit > 0 and "|cff73d98c" or "|cffe0705a"
             local range = r.points >= 3 and ("%s to %s"):format(money(r.low), money(r.high)) or "|cff9a9aa6not enough history|r"
             local dm = r.demand
-            local speed = (dm and dm.kind ~= "unknown") and dm.label or "|cff9a9aa6unknown|r"
+            local word, wc = self:SpeedWord(dm)
+            local speed = wc .. word .. "|r"
+            c.rdata = c.rdata or {}
+            c.rdata[i] = r
             c.grid:Set(i, (ns.Art and ns.Art.icon("prof:" .. (r.prof or ""), 14) or "") .. " " .. (r.name or self:ItemName(r.out) or "?"), money(r.cost), col .. money(r.profit) .. "|r", range, speed)
             c.rids[i] = r.id
         end
@@ -331,7 +354,9 @@ function M:PaintFocus()
     if not c then return end
     for i, row in ipairs(c.grid.rows) do
         local on = c.rids[i] and c.rids[i] == self.focusRid
-        row.btn.hl:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], on and 0.22 or 0)
+        if on then row.btn.hl:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.22)
+        elseif c.rids[i] and row.btn:IsMouseOver() then row.btn.hl:SetColorTexture(1, 1, 1, 0.08)     -- keep the hover while the page repaints
+        else row.btn.hl:SetColorTexture(1, 1, 1, 0) end
     end
 end
 

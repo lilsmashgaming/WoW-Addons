@@ -352,22 +352,46 @@ end)
 -- Extra tooltip lines: vendor price, which way pays more, and how the item has been selling
 ---------------------------------------------------------------------
 -- how it sells, from the Ledger's Demand estimate (an addon cannot see who bought, so every wording says estimate)
+-- one word for how an item sells, with a colour: Good (green), Moderate (yellow), Bad (red), Unknown (grey)
+function M:SpeedWord(d)
+    local g = d and d.grade or "unknown"
+    if g == "good" then return "Good", "|cff73d98c" end
+    if g == "moderate" then return "Moderate", "|cffe8c050" end
+    if g == "bad" then return "Bad", "|cffe0705a" end
+    return "Unknown", "|cff9a9aa5"
+end
+
+-- the evidence behind the word, for hover tooltips: short lines, numbers you can check
+function M:SpeedDetails(tooltip, d)
+    if not d then return end
+    local o = d.own or {}
+    local L, V = { 0.75, 0.75, 0.8 }, { 1, 1, 1 }
+    local function row(a, b) tooltip:AddDoubleLine(a, b, L[1], L[2], L[3], V[1], V[2], V[3]) end
+    if o.sold + (o.expired or 0) > 0 then
+        row("You sold (30 days)", tostring(o.sold))
+        if o.expired > 0 then
+            local parts = {}
+            if o.expCut > 0 then parts[#parts + 1] = o.expCut .. " undercut" end
+            if o.expFair > 0 then parts[#parts + 1] = o.expFair .. " at the lowest price" end
+            if o.expUnknown > 0 then parts[#parts + 1] = o.expUnknown .. " reason not known" end
+            row("You had expire", o.expired .. " (" .. table.concat(parts, ", ") .. ")")
+        end
+        if d.sellThrough then row("Sold at a fair price", ("%d%%"):format(floor(d.sellThrough * 100 + 0.5))) end
+    end
+    if d.marketPerDay then
+        row("Market (whole server)", ("~%s a day leave, %s listed"):format(floor(d.marketPerDay + 0.5), floor((d.supply or 0) + 0.5)))
+    end
+    if d.usual then row("Usual price", money(d.usual)) end
+    if d.spike then tooltip:AddLine(("Price is %d%% above usual: may fall back"):format(floor(d.spike * 100 + 0.5)), 0.9, 0.8, 0.4) end
+    if d.underPriced then tooltip:AddLine("Most of your expiries were undercut: it sells, price it lower", 0.45, 0.85, 0.55, true) end
+    if d.grade == "unknown" then tooltip:AddLine("Not enough scans or sales yet.", 0.75, 0.75, 0.8) end
+    tooltip:AddLine(d.basis == "you" and "Graded from your own sales." or (d.basis == "market" and "Graded from the market (you have few sales of it)." or ""), 0.55, 0.55, 0.6)
+end
+
 function M:SpeedLine(tooltip, itemID)
     local d = self.Demand and self:Demand(itemID)
-    if not d or d.kind == "unknown" then
-        tooltip:AddDoubleLine("|cffe8b34fSelling:|r", "|cffc4c4ccscan on another day to see|r")
-        return
-    end
-    local left, col
-    if d.kind == "steady" then col, left = "|cff73d98c", ("Selling steadily, about %.0f a day"):format(d.perDay or 0)
-    elseif d.kind == "burst" then col, left = "|cffe0a050", "One buyer, not steady demand"
-    elseif d.kind == "spike" then col, left = "|cffe0a050", ("Price spike %s: not proven to sell"):format(d.label:match("%+%d+%%") or "")
-    elseif d.kind == "unclear" then col, left = "|cffe0e0e6", "Unclear: supply fell, the price did not rise"
-    elseif d.label == "slow for you" then col, left = "|cffe0705a", "Slow for you"
-    else col, left = "|cffe0e0e6", "Barely moving" end
-    local right = d.own and ("|cffd4d4dc" .. d.own .. "|r") or ""
-    if d.kind == "spike" and d.usual then right = "|cffd4d4dcusual " .. money(d.usual) .. "|r" end
-    tooltip:AddDoubleLine("|cffe8b34fSelling:|r", col .. left .. "|r" .. (right ~= "" and ("  " .. right) or ""))
+    local word, col = self:SpeedWord(d)
+    tooltip:AddDoubleLine("|cffe8b34fSelling:|r", col .. word .. "|r")
 end
 
 -- vendor price, with which way pays more on the right
@@ -418,17 +442,123 @@ function M:SellItem(it)
         AH:SetPostItem(loc)
     end)
     if not ok then say("Could not open the Sell tab for " .. it.name .. ": " .. tostring(err)); return end
-    -- the game's Sell tab is now showing; put our suggested price in once it has laid itself out
-    local lo = self:GetPrice(it.id)
-    if lo and lo > 1 and _G.C_Timer and C_Timer.After then
-        local want = lo - 1                                  -- one copper under the cheapest listing from the scan
-        C_Timer.After(0.8, function()
-            local frames = { AH.CommoditiesSellFrame, AH.ItemSellFrame }
-            for _, f in ipairs(frames) do
-                local pin = f and f.IsShown and f:IsShown() and f.PriceInput
-                if pin and pin.SetAmount then pcall(pin.SetAmount, pin, want) end
-            end
-        end)
+    -- the price comes from what the auction house shows right now, never from an old scan: the Sell tab searches the item
+    -- itself, and once those results are in, the price is set to one copper under the cheapest. Until then the game's
+    -- own price stays, and the warning under the price box (see the guard below) says if it is far off.
+    M.sellWant = { id = it.id, at = GetTime and GetTime() or 0, name = it.name }
+    M:GuardStart()
+    say(it.name .. " is in the Sell tab. The price is set from the live listings in a moment; check it and press Post yourself.")
+end
+
+---------------------------------------------------------------------
+-- Sell tab guard: the cheapest listing right now, the price you are about to post at, and a red warning when they are far apart.
+---------------------------------------------------------------------
+local function sellFrames()
+    local AH = _G.AuctionHouseFrame
+    if not AH then return {} end
+    return { AH.CommoditiesSellFrame, AH.ItemSellFrame }
+end
+
+local function sellItemID(f)
+    local okL, loc = pcall(function() return f.GetItem and f:GetItem() end)
+    if okL and loc and _G.C_Item and C_Item.GetItemID then
+        local ok, id = pcall(C_Item.GetItemID, loc)
+        if ok and type(id) == "number" and safe(id) then return id end
     end
-    say(("%s is in the Sell tab%s. Check the price and press Post yourself."):format(it.name, lo and (" with a suggested price of " .. money(math.max(1, lo - 1))) or ""))
+end
+
+-- the cheapest price for ONE item that the auction house is showing right now (nil until its results are in)
+function M:LiveLowest(id)
+    local C = _G.C_AuctionHouse
+    if not (C and id) then return nil end
+    if C.GetNumCommoditySearchResults and C.GetCommoditySearchResultInfo then
+        local okN, n = pcall(C.GetNumCommoditySearchResults, id)
+        if okN and type(n) == "number" and safe(n) and n > 0 then
+            for i = 1, math.min(n, 5) do
+                local ok, r = pcall(C.GetCommoditySearchResultInfo, id, i)
+                -- skip your own listings: undercutting yourself only lowers your price
+                if ok and type(r) == "table" and safe(r.unitPrice) and r.unitPrice and not (safe(r.containsOwnerItem) and r.containsOwnerItem and (r.numOwnerItems or 0) >= (r.quantity or 1)) then
+                    return r.unitPrice
+                end
+            end
+        end
+    end
+    if C.MakeItemKey and C.GetNumItemSearchResults and C.GetItemSearchResultInfo then
+        local okK, key = pcall(C.MakeItemKey, id)
+        if okK and key then
+            local okN, n = pcall(C.GetNumItemSearchResults, key)
+            if okN and type(n) == "number" and safe(n) and n > 0 then
+                local best
+                for i = 1, math.min(n, 20) do
+                    local ok, r = pcall(C.GetItemSearchResultInfo, key, i)
+                    if ok and type(r) == "table" and safe(r.buyoutAmount) and r.buyoutAmount and not (safe(r.containsOwnerItem) and r.containsOwnerItem) then
+                        local per = r.buyoutAmount / math.max(1, (safe(r.quantity) and r.quantity) or 1)
+                        if not best or per < best then best = per end
+                    end
+                end
+                return best and floor(best)
+            end
+        end
+    end
+end
+
+local guard
+function M:GuardStart()
+    if guard then guard:Show(); return end
+    guard = CreateFrame("Frame", nil, UIParent)
+    guard:SetSize(1, 1)
+    guard.labels = {}
+    guard:SetScript("OnUpdate", function(self, dt)
+        self.t = (self.t or 0) + (dt or 0)
+        if self.t < 0.15 then return end
+        self.t = 0
+        if not M:AuctionOpen() then return end
+        for _, f in ipairs(sellFrames()) do
+            local shown = f and f.IsShown and f:IsShown()
+            local lbl = f and self.labels[f]
+            if shown and f.PriceInput then
+                if not lbl then
+                    lbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                    lbl:SetPoint("TOPLEFT", f.PriceInput, "BOTTOMLEFT", 0, -2)
+                    lbl:SetWidth(260); lbl:SetJustifyH("LEFT")
+                    self.labels[f] = lbl
+                end
+                local id = sellItemID(f)
+                local live = id and M:LiveLowest(id)
+                local pin = f.PriceInput
+                -- the price Evertally was asked to fill: set it once the live results are in
+                local w = M.sellWant
+                if w and w.id == id and live and live > 1 and pin.SetAmount then
+                    pcall(pin.SetAmount, pin, live - 1)
+                    M.sellWant = nil
+                elseif w and (GetTime() - (w.at or 0)) > 8 then
+                    M.sellWant = nil
+                end
+                local okA, amt = pcall(function() return pin.GetAmount and pin:GetAmount() end)
+                amt = okA and type(amt) == "number" and amt or nil
+                if live and amt and amt > 0 then
+                    if amt > live * 1.5 then
+                        lbl:SetText(("|cffff5050%s above the cheapest (%s). It will likely not sell.|r"):format(
+                            amt >= live * 3 and (floor(amt / live + 0.5) .. "x") or (floor((amt / live - 1) * 100 + 0.5) .. "%"), money(live)))
+                    elseif amt < live * 0.7 then
+                        lbl:SetText(("|cffffd24a%d%% under the cheapest (%s).|r"):format(floor((1 - amt / live) * 100 + 0.5), money(live)))
+                    else
+                        lbl:SetText(("|cff8a8a95Cheapest now: %s|r"):format(money(live)))
+                    end
+                    lbl:Show()
+                elseif lbl then lbl:Hide() end
+            elseif lbl then lbl:Hide() end
+        end
+    end)
+end
+
+-- the guard runs whenever the auction house is open, also for items put in the Sell tab by hand
+do
+    local g = CreateFrame("Frame")
+    pcall(g.RegisterEvent, g, "AUCTION_HOUSE_SHOW")
+    pcall(g.RegisterEvent, g, "AUCTION_HOUSE_CLOSED")
+    g:SetScript("OnEvent", function(_, e)
+        if e == "AUCTION_HOUSE_SHOW" then M:GuardStart()
+        elseif guard then guard:Hide(); M.sellWant = nil end
+    end)
 end

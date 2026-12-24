@@ -2,4 +2,7 @@
   <Binding name="EVERTALLY_WAYFARER" header="EVERTALLY" category="ADDONS">
     if Evertally_ToggleWayfarer then Evertally_ToggleWayfarer() end
   </Binding>
+  <Binding name="EVERTALLY_PANELS" category="ADDONS">
+    if Evertally_ControlPanels then Evertally_ControlPanels() end
+  </Binding>
 </Bindings>

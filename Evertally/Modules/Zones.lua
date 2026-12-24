@@ -1297,14 +1297,19 @@ end
 
 -- Open the world map on a given map so the waypoint is visible. The Zone Guide steps aside
 -- (it would sit on top of the map) and comes back when the map is closed.
-function M:ShowMap(uiMap)
-    if not self.db.openMap or not uiMap or (ns.Off and ns.Off("map")) then return end
+function M:ShowMap(uiMap, asked)
+    -- asked: you clicked something to go there. The setting only covers the map opening by itself.
+    if not (self.db.openMap or asked) or not uiMap or (ns.Off and ns.Off("map")) then return end
     if InCombatLockdown and InCombatLockdown() then return end
     pcall(function()
         local UI = self.UI
         if UI and UI.frame and UI.frame:IsShown() then
             UI.frame:Hide()
             UI.hiddenForMap = true
+        end
+        for _, n in ipairs({ "EvertallyHub", "EvertallyHandy" }) do
+            local w = _G[n]
+            if w and w:IsShown() then w:Hide(); self.hidForMap = self.hidForMap or {}; self.hidForMap[w] = true end
         end
         if OpenWorldMap then
             OpenWorldMap(uiMap)
@@ -1317,6 +1322,8 @@ function M:ShowMap(uiMap)
             WorldMapFrame:HookScript("OnHide", function()
                 local u = M.UI
                 if u and u.hiddenForMap and u.frame then u.hiddenForMap = false; u.frame:Show() end
+                for w in pairs(M.hidForMap or {}) do w:Show() end
+                M.hidForMap = nil
             end)
         end
     end)
@@ -1351,6 +1358,8 @@ function M:OpenQuest(questId)
                 fr:HookScript("OnHide", function()
                     local u = M.UI
                     if u and u.hiddenForMap and u.frame then u.hiddenForMap = false; u.frame:Show() end
+                for w in pairs(M.hidForMap or {}) do w:Show() end
+                M.hidForMap = nil
                 end)
             end
         end
@@ -1368,7 +1377,7 @@ function M:Waypoint(loc, openMap)
     if uiMap and uiMap > 0 then
         if TomTom and TomTom.AddWaypoint then
             local ok = pcall(TomTom.AddWaypoint, TomTom, uiMap, loc.x / 100, loc.y / 100, { title = loc.npc })
-            if ok then ns:Print("TomTom waypoint: " .. label); if openMap ~= false then self:ShowMap(uiMap) end return true end
+            if ok then ns:Print("TomTom waypoint: " .. label); if openMap ~= false then self:ShowMap(uiMap, openMap == true) end return true end
         end
         local ok = pcall(function()
             C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(uiMap, loc.x / 100, loc.y / 100))
@@ -1376,7 +1385,7 @@ function M:Waypoint(loc, openMap)
                 C_SuperTrack.SetSuperTrackedUserWaypoint(true)
             end
         end)
-        if ok then ns:Print("Waypoint set: " .. label); if openMap ~= false then self:ShowMap(uiMap) end return true end
+        if ok then ns:Print("Waypoint set: " .. label); if openMap ~= false then self:ShowMap(uiMap, openMap == true) end return true end
     end
     ns:Print("Go to " .. label .. " in " .. self:ZoneName(loc.area or 0) .. " (couldn't place a map waypoint).")
     return false

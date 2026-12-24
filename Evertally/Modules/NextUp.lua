@@ -1370,6 +1370,7 @@ function M:Frame()
         local b = CreateFrame("Button", nil, f)
         b:SetSize(PANEL_W - 20, ROW_H)
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        b.evRight = true
         b.hl = b:CreateTexture(nil, "BACKGROUND")
         b.hl:SetAllPoints(b)
         b.hl:SetColorTexture(1, 1, 1, 0)
@@ -2173,6 +2174,7 @@ local function drawAreas()
                             end)
                             bt:SetScript("OnLeave", function() W.HideTip(); M.SetGlow(nil) end)
                             bt:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+                            bt.evRight = true
                             bt:SetScript("OnClick", function(self, btn)
                                 local z = Z()
                                 if btn == "RightButton" then M:CircleMenu(self); return end
@@ -2438,6 +2440,7 @@ function M:ShowQuest(qid)
         f:SetFrameStrata("DIALOG"); f:SetPoint("CENTER", UIParent, "CENTER", 220, 60)
         f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton"); f:SetClampedToScreen(true)
         f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        ns.navQuestCard = f
         f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -12); f.title:SetWidth(320); f.title:SetJustifyH("LEFT")
         f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
