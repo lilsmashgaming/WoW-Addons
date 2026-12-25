@@ -1,5 +1,6 @@
 # Update-Evertally.ps1: pulls the latest Evertally from GitHub and copies it into this PC's WoW AddOns folder.
-# Run it on every PC you play on (double-click Update-Evertally.bat). Needs Git for Windows; the first run asks you to sign in to GitHub once.
+# Run it on every PC you play on (double-click Update-Evertally.bat). Needs Git for Windows (https://git-scm.com/download/win).
+# It also installs Evertally the first time. Run it again whenever you want the newest version.
 param([string]$AddOns = "")
 $ErrorActionPreference = "Stop"
 $repoUrl = "https://github.com/lilsmashgaming/wow-addons.git"
@@ -11,6 +12,13 @@ function Find-AddOns {
         foreach ($sub in @("_forever_", "_classic_era_", "_classic_", "_retail_")) {
             $p = Join-Path $r "$sub\Interface\AddOns"
             if (Test-Path (Join-Path $p "Evertally")) { return $p }
+        }
+    }
+    # first install: no Evertally yet, so take the WoW Forever AddOns folder (or the first game folder that has one)
+    foreach ($r in $roots) {
+        foreach ($sub in @("_forever_", "_classic_era_", "_classic_", "_retail_")) {
+            $p = Join-Path $r "$sub\Interface\AddOns"
+            if (Test-Path $p) { return $p }
         }
     }
     return $null
