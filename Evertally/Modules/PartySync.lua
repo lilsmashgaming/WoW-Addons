@@ -117,13 +117,23 @@ function S:Sync()
     return true
 end
 
+-- a message from a party member running Evertally: a request or their quest list
 local function onMessage(prefix, text, _, sender)
     if prefix ~= PREFIX or type(text) ~= "string" then return end
     S.stat.got = S.stat.got + 1
     S.stat.lastFrom = tostring(sender)
     local name = short(sender)
     if not name or name == (UnitName and UnitName("player")) then return end
+    -- only people in your party: an addon whisper can come from anyone on the realm
+    local inParty = false
+    for _, m in ipairs(members()) do if m == name then inParty = true; break end end
+    if not inParty or #text > 255 then return end
     if text == "R" then
+        -- answer a request at most once every 10 seconds per person, so nobody can make you send over and over
+        local t = GetTime and GetTime() or 0
+        S.askedAt = S.askedAt or {}
+        if t - (S.askedAt[name] or -99) < 10 then return end
+        S.askedAt[name] = t
         S:SendMine()
         -- answer by whisper as well when the sender reached us that way
         if name and not S.theirs[name] and _G.C_Timer and C_Timer.After then
@@ -142,7 +152,7 @@ local function onMessage(prefix, text, _, sender)
     if part == 1 or not b then b = { ids = {}, n = 0 }; S.buf[name] = b end
     for id in body:gmatch("%d+") do
         id = tonumber(id)
-        if id and not b.ids[id] then b.ids[id] = true; b.n = b.n + 1 end
+        if id and id > 0 and id < 1000000 and not b.ids[id] and b.n < 200 then b.ids[id] = true; b.n = b.n + 1 end   -- a quest log holds far fewer
     end
     if part >= parts then
         S.theirs[name] = { ids = b.ids, n = b.n, at = GetTime and GetTime() or 0 }
@@ -184,6 +194,7 @@ local function capLines(list, max)
     return out
 end
 
+-- the Party Sync window text: quests you share and the ones only one of you has
 function S:Text()
     local lines = {}
     local mine = S.MyQuests()

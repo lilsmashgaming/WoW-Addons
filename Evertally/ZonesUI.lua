@@ -33,12 +33,12 @@ local LIST_Y = WHY_Y + WHY_H + 8     -- quest list / travel panel
 local FOOT = 40                      -- room for the footer line
 
 local TABS = {
-    { "route", "Level route" }, { "fit", "Best for me" }, { "almost", "Nearly done" }, { "progress", "In progress" },
+    { "route", "Level route" }, { "fit", "Quests now" }, { "almost", "Nearly done" }, { "progress", "In progress" },
     { "all", "All zones" }, { "dungeons", "Dungeons" }, { "class", "Class & Prof." },
 }
 local TAB_HELP = {
-    route = "The classic levelling route, in order, like an online guide. The crowned stop is where to go now; grey stops are done. Counts are the quests that zone still has for you.",
-    fit = "Ranked by quests you can do now + quests already in your log, minus travel time. Top pick first.",
+    route = "The classic levelling route, in order, like an online guide (14-22 The Barrens and so on). The crowned stop is where to go for your level; a stop counts as done once most of its quests for that level range are done. Your quest log and where you stand do not change it.",
+    fit = "Zones ranked by the quests you can do right now plus the ones in your log, minus travel time. Handy for a quick session; the Level route is the plan.",
     almost = "Zones that are 50% or more done, fewest quests left first.",
     progress = "Zones you have started but not finished.",
     all = "Every zone, lowest level first.",
@@ -73,6 +73,7 @@ local function frameAround(parent, a, b, pad)
     fr:SetPoint("TOPLEFT", a, "TOPLEFT", -pad, pad)
     fr:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", pad, -pad)
     fr:SetFrameLevel(math.max(0, parent:GetFrameLevel() + 1))
+    -- thin lines around a box
     local function line(layer, r, g, bl, al, thick, inset)
         for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true }, { "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }) do
             local t = fr:CreateTexture(nil, "OVERLAY", nil, layer)
@@ -159,6 +160,7 @@ local function ensureChip(row)
     ns.Window.Style(nil, row.chipText, 10)
 end
 
+-- draw one zone row
 local function renderZone(row, item)
     local s = item.s
     ensureChip(row)
@@ -256,6 +258,7 @@ local function describe(e)
     return loc.npc
 end
 
+-- draw one quest row
 local function renderQuest(row, item)
     row.hl:SetColorTexture(1, 1, 1, 0)
     row.bar:Hide()
@@ -306,6 +309,7 @@ local function renderQuest(row, item)
     row.right:SetText("|cffb0b0b0" .. r .. "|r")
 end
 
+-- tooltip for a quest row
 local function tooltipFill(item, tt)
     if item.kind == "header" then
         tt:AddLine("Section", 1, 0.82, 0)
@@ -341,6 +345,7 @@ local function tooltipFill(item, tt)
     end
 end
 
+-- tooltip for a zone row
 local function zoneTipFill(item, tt)
     local s = item.s
     tt:AddLine(s.name, 1, 0.82, 0)
@@ -554,6 +559,7 @@ function UI:RefreshMap()
     self:PaintMapArt(zone)
     local byKey, order = {}, {}
     local root = Z.index and Z.index.root
+    -- add entries of one kind to the list
     local function add(list, kind)
         for _, e in ipairs(list) do
             local loc = e.loc
@@ -981,8 +987,8 @@ function UI:Open(zone)
     if not self.frame then self:Create() end
     if zone then self.zone = zone end
     if not self.openedOnce then
-        -- every session starts on the recommendation tab
-        Z.db.listFilter = "fit"
+        -- every session starts on the levelling route (where a guide would send you for your level)
+        Z.db.listFilter = "route"
         if not zone then self.zone = nil end
     end
     self.frame:Show()
@@ -1121,6 +1127,7 @@ end
 -- Quest hubs: NPCs where several of your open quests start (or finish), best first.
 local function buildHubs(groups)
     local hubs, byKey = {}, {}
+    -- add entries of one kind to the list
     local function add(list, kind)
         for _, e in ipairs(list) do
             local loc = e.loc
@@ -1246,72 +1253,3 @@ function UI:RefreshQuests(keepOffset)
     self.questList:SetItems(items, keepOffset)
 end
 
----------------------------------------------------------------------
--- Celebration toast when a zone reaches a new completion tier
----------------------------------------------------------------------
-function UI.Toast(title, text, color, tier)
-    local t = UI.toast
-    if not t then
-        t = CreateFrame("Frame", "EvertallyToast", UIParent)
-        t:SetSize(380, 78)
-        t:SetPoint("TOP", UIParent, "TOP", 0, -150)
-        t:SetFrameStrata("FULLSCREEN_DIALOG")
-        Art.Panel(t, { corner = 22 })
-        t.glow = Art.Banner(t, 1, 1, 1, 0.8)
-        t.glow:SetPoint("TOPLEFT", t, "TOPLEFT", 6, -6)
-        t.glow:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -6, 6)
-        t.medal = t:CreateTexture(nil, "OVERLAY")
-        t.medal:SetSize(52, 52)
-        t.medal:SetPoint("LEFT", t, "LEFT", 16, 0)
-        t.title = t:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        t.title:SetPoint("TOPLEFT", t, "TOPLEFT", 80, -16)
-        t.title:SetJustifyH("LEFT")
-        t.text = t:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        t.text:SetPoint("TOPLEFT", t.title, "BOTTOMLEFT", 0, -6)
-        t.text:SetWidth(290)
-        t.text:SetJustifyH("LEFT")
-        -- gentle pulse on the glow, and a quick fade-in (animation API differences are swallowed)
-        pcall(function()
-            local ag = t.glow:CreateAnimationGroup()
-            local a1 = ag:CreateAnimation("Alpha")
-            a1:SetFromAlpha(1); a1:SetToAlpha(0.35); a1:SetDuration(0.9); a1:SetOrder(1)
-            local a2 = ag:CreateAnimation("Alpha")
-            a2:SetFromAlpha(0.35); a2:SetToAlpha(1); a2:SetDuration(0.9); a2:SetOrder(2)
-            ag:SetLooping("REPEAT")
-            t.pulse = ag
-            local fg = t:CreateAnimationGroup()
-            local fa = fg:CreateAnimation("Alpha")
-            fa:SetFromAlpha(0); fa:SetToAlpha(1); fa:SetDuration(0.35)
-            t.fade = fg
-        end)
-        t:Hide()
-        UI.toast = t
-    end
-    local c = color or ACCENT
-    t.glow:SetVertexColor(c[1], c[2], c[3], 0.55)
-    if tier then Art.SetIcon(t.medal, ({ "bronze", "silver", "gold", "platinum" })[tier] or "star") else Art.SetIcon(t.medal, "star") end
-    if t.pulse then pcall(t.pulse.Play, t.pulse) end
-    if t.fade then pcall(t.fade.Play, t.fade) end
-    t.title:SetText(title)
-    t.title:SetTextColor(c[1], c[2], c[3])
-    t.text:SetText(text)
-    t.token = (t.token or 0) + 1
-    local token = t.token
-    t:Show()
-    if C_Timer and C_Timer.After then
-        C_Timer.After(5, function() if t.token == token then t:Hide() end end)
-    end
-end
-
-function Z:OnMilestone(s, tier)
-    local T = Z.TIERS[tier]
-    local title = (tier == 4) and "PLATINUM!" or (T[2] .. " reached")
-    local text
-    if tier == 4 then text = s.name .. " is 100% complete."
-    else text = string.format("%s: %d of %d quests (%d%%)", s.name, s.done, s.total, floor(s.pct * 100 + 0.5)) end
-    UI.Toast(title, text, T[3], tier)
-    ns:Print(string.format("%s - %s", title, text))
-    if PlaySound then
-        pcall(PlaySound, (SOUNDKIT and (tier == 4 and SOUNDKIT.UI_70_ARTIFACT_FORGE_TRAIT_RANKUP or SOUNDKIT.UI_QUEST_ROLLING_FORWARD_01)) or 888)
-    end
-end

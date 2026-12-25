@@ -49,6 +49,7 @@ local function frameTexts()
     local root = _G.PVPRankFrame
     if not root then return nil end
     local out, seen = {}, {}
+    -- collect the texts of a frame and its children
     local function walk(fr, depth)
         if depth > 6 or seen[fr] then return end
         seen[fr] = true
@@ -68,6 +69,7 @@ end
 
 function P.Texts() return frameTexts() or {} end
 
+-- read honor and rank numbers from the PvP window texts
 local function parseTexts(texts, into)
     local found = false
     for _, t in ipairs(texts or {}) do
@@ -219,6 +221,7 @@ end
 
 local FACTION_ICON = { Horde = "Interface\\Icons\\Achievement_PVP_H_01", Alliance = "Interface\\Icons\\Achievement_PVP_A_01" }
 
+-- a stat card for the PvP page
 local function tile(parent, x, y, w, h, caption, helpTitle, helpText)
     local H = ns.Hub
     local c = H.Card(parent, w, h)
@@ -279,6 +282,7 @@ function P:Build(body)
 
     ui.open = ns.Widgets.Button(ban, "Open PvP tab", 150, function()
         -- the game's own toggle, the same one the keybinding uses; it opens the tab when closed and closes it when open
+        if not ns.MayOpenGameUI("Open your character panel's PvP tab from the game menu.") then return end
         local fr = _G.PVPRankFrame
         local shown = fr and fr.IsVisible and fr:IsVisible()
         local ok = false
@@ -511,6 +515,7 @@ function S:Read()
             order[#order + 1] = id
         end
     end
+    -- the entries of a game statistic
     local function entries(id)
         local out = {}
         local okN, n = pcall(_G.GetCategoryNumAchievements, id)
@@ -539,6 +544,7 @@ function S:Read()
     local function byName(a, b) return a.name < b.name end
     table.sort(tops, byName)
     for _, t in ipairs(tops) do table.sort(t.subs, byName) end
+    -- find a game statistic by name
     local function find(pattern)
         local first
         for _, id in ipairs(order) do
@@ -626,6 +632,7 @@ function S:Build(body)
     ui.empty = H.Text(body, "", "GameFontHighlight", 20, -140, 700, { 0.8, 0.8, 0.8 })
 end
 
+-- a tab button for the PvP page
 local function makeTab(host, i, text, w, onClick)
     local b = CreateFrame("Button", nil, host)
     b:SetSize(w, 24)
@@ -646,6 +653,7 @@ local function makeTab(host, i, text, w, onClick)
     return b
 end
 
+-- a card for the PvP page (made once, reused)
 local function getCard(ui, i)
     local c = ui.cards[i]
     if c then return c end
@@ -661,6 +669,7 @@ local function getCard(ui, i)
     return c
 end
 
+-- a row in a PvP card (made once, reused)
 local function getRow(card, i)
     local r = card.rows[i]
     if r then return r end

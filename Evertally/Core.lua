@@ -3,7 +3,7 @@ local ADDON, ns = ...
 _G.Evertally = ns
 
 ns.name = ADDON
-ns.version = "0.41.0"
+ns.version = "0.42.0"
 ns.modules, ns.moduleOrder = {}, {}
 ns.rows, ns.rowOrder = {}, {}
 ns.windows = {}        -- window id -> live Window object
@@ -137,6 +137,7 @@ function ns:GetWindowData(id)
     end
 end
 
+-- load the saved variables, repair anything damaged, fill in defaults and run one-time upgrades
 function ns:InitDB()
     -- a damaged or hand-edited saved-variables file must never stop the addon from loading
     if type(EvertallyDB) ~= "table" then EvertallyDB = {} end
@@ -184,18 +185,32 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     end
 end)
 
+-- Spell-cast events fire for every unit nearby (party, target, nameplates); every Evertally handler only wants
+-- your own casts, so those are registered for the player alone and the game never sends the rest.
+local function register(event)
+    if event:find("^UNIT_SPELLCAST") and eventFrame.RegisterUnitEvent then
+        if pcall(eventFrame.RegisterUnitEvent, eventFrame, event, "player") then return true end
+    end
+    return pcall(eventFrame.RegisterEvent, eventFrame, event)
+end
+
 local function addListener(event, m)
     if not listeners[event] then
         listeners[event] = {}
-        local ok = pcall(eventFrame.RegisterEvent, eventFrame, event)
-        if not ok then ns:Debug("could not register event", event) end
+        if not register(event) then ns:Debug("could not register event", event) end
     end
     listeners[event][m] = true
 end
 
+-- the last module listening lets go: stop receiving the event at all
 local function removeListener(event, m)
     local set = listeners[event]
-    if set then set[m] = nil end
+    if not set then return end
+    set[m] = nil
+    if next(set) == nil then
+        listeners[event] = nil
+        pcall(eventFrame.UnregisterEvent, eventFrame, event)
+    end
 end
 
 ---------------------------------------------------------------------
@@ -204,6 +219,7 @@ end
 local Module = {}
 Module.__index = Module
 
+-- create a module: its settings, events, rows and on/off state. Modules register themselves at load
 function ns:NewModule(id, title, spec)
     spec = spec or {}
     local m = setmetatable({
@@ -275,6 +291,7 @@ function Module:TogglePause()
     if self.OnPauseChanged then self:OnPauseChanged(paused) end
 end
 
+-- give each module its saved settings and per-character data, then enable the ones switched on
 function ns:InitModules()
     for _, id in ipairs(ns.moduleOrder) do
         local m = ns.modules[id]
@@ -341,6 +358,7 @@ function ns:ResetAll()
     return ns:ResetModules(ns.moduleOrder)
 end
 
+-- put back the per-character data saved before the last reset
 function ns:Undo()
     if not ns.undo then return false end
     for _, e in ipairs(ns.undo) do
@@ -353,4 +371,34 @@ function ns:Undo()
     ns.undo = nil
     ns:RefreshAll(false)
     return true
+end
+
+-- True while the game's controller action bar is in use (gamepad interface). Changing some game settings from addon code
+-- then makes that bar redraw "tainted", and the game blocks it with "Evertally has been blocked from an action". So
+-- Evertally leaves those settings alone while the bar is up.
+function ns.PadBarActive()
+    -- only when the controller action bar is really on screen (the controller setting alone can be on at a PC too)
+    local f = _G.GamepadMainActionBarFrame
+    return (f and f.IsVisible and f:IsVisible()) and true or false
+end
+
+-- Opening the game's own windows (map, quest log, mail tab, character panel) from addon code taints the controller
+-- interface's button layout, and the game then blocks its controller bar. With the controller bar up, Evertally says what
+-- to open instead of opening it. Returns true when it is fine to open.
+function ns.MayOpenGameUI(hint)
+    if ns.PadBarActive and ns.PadBarActive() then
+        if hint and ns.Print then ns:Print(hint) end
+        return false
+    end
+    return true
+end
+
+-- True when the game's own controller navigation (smart navigation) is running. Then Evertally must not take the
+-- controller buttons itself: the game tracks which window owns them, and a frame of Evertally's in that tracking makes
+-- the game block its controller bar later ("Evertally has been blocked from an action").
+function ns.GameNavActive()
+    local A = _G.C_AddOns
+    local ok, v = pcall(function() return A.IsAddOnLoaded("Blizzard_GamepadSmartNavigation") end)
+    if ok and v then return ns.PadBarActive and ns.PadBarActive() end
+    return false
 end

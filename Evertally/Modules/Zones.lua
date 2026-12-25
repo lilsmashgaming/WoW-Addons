@@ -12,7 +12,7 @@ local M = ns:NewModule("zones", "Zone Guide", {
     alias = { "zones", "zone", "quests", "atlas", "compass", "quest" },
     noSession = true,
     defaults = {
-        listFilter = "fit",     -- fit | progress | almost | all | dungeons | class
+        listFilter = "route",   -- route | fit | progress | almost | all | dungeons | class
         sort = "level",         -- level | nearest
         hideTrivial = true,     -- hide grey quests from "available"
         showFuture = false,     -- show locked quests that are far above your level
@@ -20,7 +20,7 @@ local M = ns:NewModule("zones", "Zone Guide", {
     },
     options = {
         { type = "cycle", key = "listFilter", label = "Zone list shows", choices = {
-            { "route", "Level route" }, { "fit", "Best for me" }, { "progress", "In progress" },
+            { "route", "Level route" }, { "fit", "Quests now" }, { "progress", "In progress" },
             { "almost", "Closest to 100%" }, { "all", "All zones" }, { "dungeons", "Dungeons" }, { "class", "Class & professions" } } },
         { type = "cycle", key = "sort", label = "Sort quests", choices = {
             { "level", "By level" }, { "nearest", "Nearest first" } } },
@@ -74,6 +74,7 @@ function M:Provider()
     return lib
 end
 
+-- a table from QuestieDB data; text is read as data only, with no access to the game
 local function loadTable(v)
     if type(v) == "table" then return v end
     if type(v) ~= "string" then return {} end
@@ -238,6 +239,7 @@ function M.ReadSkills()
     return nil          -- the client has no way to tell us; callers then stay cautious instead of hiding
 end
 
+-- whether you know a spell
 local function spellKnown(id)
     local known
     if IsPlayerSpell then
@@ -251,6 +253,7 @@ local function spellKnown(id)
     return known            -- nil = the client can't tell us
 end
 
+-- your reputation with a faction
 local function repValue(faction)
     if GetFactionInfoByID then
         local ok, name, _, _, _, _, value = pcall(GetFactionInfoByID, faction)
@@ -265,6 +268,7 @@ local function repValue(faction)
     return nil
 end
 
+-- whether a quest is done
 local function isCompleted(id)
     if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
         local ok, r = pcall(C_QuestLog.IsQuestFlaggedCompleted, id)
@@ -277,6 +281,7 @@ local function isCompleted(id)
     return false
 end
 
+-- the quests in your log
 local function readLog()
     local set = {}
     pcall(function()
@@ -307,6 +312,7 @@ end
 -- Quest state
 ---------------------------------------------------------------------
 local npcFriendCache = {}
+-- whether you can get a quest from its giver (faction, class, race)
 local function starterOK(rec, P, lib)
     local c = rec.start and rec.start[1]
     if not c or #c == 0 then return true end        -- object/item/area starts: assume fine
@@ -435,28 +441,22 @@ local function percentile(sorted, p)
     return sorted[max(1, min(#sorted, floor(#sorted * p + 0.5)))]
 end
 
--- Fire a celebration when a zone crosses into a higher tier. The first pass only records
--- where you already are, so existing progress doesn't spam you.
+-- Record the highest medal tier each zone has reached (the Zone Guide shows it). No pop-ups or chat lines.
 function M:CheckMilestones(list)
     local c = self.char
-    local seeded = c.seeded
     for _, s in ipairs(list) do
         if not s.enemy and not s.dungeon then
             local old = c.tiers[s.zone] or 0
             if s.tier > old then
                 c.tiers[s.zone] = s.tier
-                if seeded and self.armed and self.OnMilestone then self:OnMilestone(s, s.tier) end
             end
         end
     end
     c.seeded = true
-    self.armed = false
 end
 
--- A turn-in is the only thing that arms celebrations, so a login that reads the quest log
--- late can never fire a pile of old milestones.
+-- a quest was turned in: recount this zone's progress shortly after
 function M:OnTurnIn()
-    self.armed = true
     self.doneDirty = true
     self:Invalidate()
     if C_Timer and C_Timer.After then
@@ -544,6 +544,7 @@ function M.Fit(qlvl, level)
     return "comfy"
 end
 
+-- count quests per zone: done, can do now, in your log, by level
 function M:ComputeStats()
     local ix = self:BuildIndex()
     if not ix then return nil end
@@ -633,6 +634,7 @@ function M:Stats()
 end
 
 local zoneNames
+-- a zone's name
 function M:ZoneName(zone)
     local cat = CATEGORY[zone]
     if cat then return (cat[1] == "class") and (cat[3] .. " class quests") or cat[3] end
@@ -657,20 +659,19 @@ function M:ZoneName(zone)
     return zoneNames[zone] or ("Zone " .. zone)
 end
 
-
 ---------------------------------------------------------------------
 -- Advice: why one zone beats another (plain words, from numbers the player can check)
 --   score = quests you can do now (weighted by how well they fit your level)
 --         + 1.5 for every quest already in your log in that zone
 --         - 0.35 for every minute of travel from where you stand (when a route is known)
 ---------------------------------------------------------------------
-local LOG_WEIGHT, MIN_PENALTY = 1.5, 0.35
 
 -- the zone's first stop: where most of your open quests start or finish
 function M:FirstHub(zone)
     local groups = self:ZoneQuests(zone)
     if not groups then return nil end
     local count, best, bestN = {}, nil, 0
+    -- add quest entries to the list
     local function add(list)
         for _, e in ipairs(list) do
             local loc = e.loc
@@ -725,6 +726,7 @@ M.MinutesText = minutesText
 -- your log, over the time it takes: the trip, a few minutes to settle in, and about 4.5-8 minutes per quest (less when many
 -- quests share a giver). A zone with under 45 minutes of work is discounted: you would be moving again soon.
 local WORK_MIN, WORK_MAX, SETTLE = 4.5, 8, 3
+-- why one zone is suggested over another, in plain words
 function M:Advice(s)
     local P = self.profile or self:Profile()
     local tr = self:TravelEstimate(s.zone)
@@ -774,12 +776,6 @@ function M.Short(n)
     return tostring(floor(n))
 end
 
--- the best zones right now, with advice filled in (cached with the stats)
-function M:Ranked()
-    local list = self:ZoneList("fit")
-    return list
-end
-
 -- one or two sentences: why this zone is where it is in the ranking
 function M:Verdict(s)
     local list = self:ZoneList("fit")
@@ -807,145 +803,12 @@ function M:Verdict(s)
     return top.name .. " ranks higher: " .. table.concat(why, ", ") .. "."
 end
 
-
 ---------------------------------------------------------------------
 -- Level route: "from 35 to 37 go here". A forward simulation of your levelling, a leg at a time.
 -- Each step picks the zone that gives the most XP per minute (trip + settling in + quest work) from the quests you
 -- can still do, plays that zone out until it dries up (or the level range runs out), then picks the next one from there.
 -- XP is an estimate: quest XP from the database plus about a third more for the kills on the way.
 ---------------------------------------------------------------------
-local ROUTE_KILLS, ROUTE_MIN_PER_QUEST, ROUTE_SETTLE = 1.3, 6, 3
-
-local function routeEligible(s, rec)
-    local st = s.states[rec.id]
-    local state, why = st and st[1], st and st[2]
-    if state == "available" or state == "log" then return true end
-    if state == "locked" and type(why) == "string" and (why:find("^needs level") or why:find("^after:") or why:find("^start:")) then return true end
-    return false
-end
-
-function M:LevelRoute()
-    local stats = self:Stats()
-    local ix = self.index
-    local P = self.profile
-    if not (stats and ix and P) then return {} end
-    local NU = ns.NextUp
-    if not (NU and NU.EstXP and NU.XP_TO_NEXT) then return {} end
-    local xpTab = NU.XP_TO_NEXT
-    local cap = math.min(60, (GetMaxPlayerLevel and tonumber(GetMaxPlayerLevel())) or 60)
-    local lvl = P.level
-    if lvl >= cap then return {} end
-    local xpIn = (UnitXP and UnitXP("player")) or 0
-
-    -- zones that can be part of a route, each with its quests sorted by level
-    local zones = {}
-    for zone, s in pairs(stats) do
-        if not (s.dungeon or s.enemy or s.city or s.category) then
-            local q = {}
-            for _, rec in ipairs(ix.byZone[zone] or {}) do
-                if routeEligible(s, rec) and not (self.char.skipped and self.char.skipped[rec.id]) then q[#q + 1] = rec end
-            end
-            if #q >= 3 then
-                table.sort(q, function(a, b) if a.lvl ~= b.lvl then return a.lvl < b.lvl end return a.id < b.id end)
-                zones[#zones + 1] = { zone = zone, s = s, q = q, used = {} }
-            end
-        end
-    end
-
-    local xpMemo = {}
-    local function xpFor(rec, l)
-        local key = rec.id * 100 + l
-        local v = xpMemo[key]
-        if v == nil then v = NU:EstXP(rec, l) or 0; xpMemo[key] = v end
-        return v
-    end
-    local function usable(rec, l)
-        if rec.minLvl and rec.minLvl > l then return false end
-        local f = M.Fit(rec.lvl, l)
-        return f == "comfy" or f == "stretch"
-    end
-    -- run (or just measure) a stay in zone z from level l with xpIn
-    local function stay(z, l, xin, commit)
-        local tmp = {}
-        local n, xp, mins = 0, 0, 0
-        local startL = l
-        while l < cap and l < startL + 6 do
-            local pick
-            for _, rec in ipairs(z.q) do
-                if not z.used[rec.id] and not tmp[rec.id] and usable(rec, l) then pick = rec; break end
-            end
-            if not pick then break end
-            tmp[pick.id] = true
-            if commit then z.used[pick.id] = true end
-            local g = xpFor(pick, l) * ROUTE_KILLS
-            n = n + 1; xp = xp + g; mins = mins + ROUTE_MIN_PER_QUEST
-            xin = xin + g
-            while l < cap and xin >= (xpTab[l] or 1e9) do xin = xin - xpTab[l]; l = l + 1 end
-        end
-        return n, xp, mins, l, xin
-    end
-
-    local hubCache = {}
-    local function hubOf(zone)
-        local h = hubCache[zone]
-        if h == nil then h = self:FirstHub(zone) or false; hubCache[zone] = h end
-        return h or nil
-    end
-    local function travelMin(from, to)
-        if not from then
-            local tr = self:TravelEstimate(to)
-            return (tr and tr.min) or 10
-        end
-        if from == to then return 0 end
-        local T = self.Travel
-        local a, b = hubOf(from), hubOf(to)
-        if T and T.WalkMinutes and a and b and a.x and b.x then
-            local ok, m = pcall(T.WalkMinutes, T, { zone = from, x = a.x, y = a.y }, { zone = to, x = b.x, y = b.y })
-            if ok and type(m) == "number" then return m end
-        end
-        return 12
-    end
-
-    local legs = {}
-    local here = self:CurrentZone()
-    local cur = here
-    local first = true
-    while lvl < cap and #legs < 9 do
-        -- quick pool score to keep the work small, then a real measure on the best few
-        local cands = {}
-        for _, z in ipairs(zones) do
-            local n, xp, mins = stay(z, lvl, xpIn, false)
-            if n >= 3 then cands[#cands + 1] = { z = z, rough = xp / (mins + 5) } end
-        end
-        table.sort(cands, function(a, b) return a.rough > b.rough end)
-        local best, bestScore
-        for i = 1, math.min(6, #cands) do
-            local z = cands[i].z
-            local n, xp, mins, l2 = stay(z, lvl, xpIn, false)
-            local tr = (first and cur == z.zone) and 0 or travelMin(first and here or cur, z.zone)
-            local score = xp / (tr + ROUTE_SETTLE + mins)
-            if cur == z.zone then score = score * 1.15 end          -- staying put saves a trip
-            if not bestScore or score > bestScore then best, bestScore = z, score; best.tr = tr end
-        end
-        if not best then break end
-        local startL = lvl
-        local tr = best.tr or 0
-        local n, xp, mins, l2, x2 = stay(best, lvl, xpIn, true)
-        if n == 0 then break end
-        local prev = legs[#legs]
-        if prev and prev.zone == best.zone then
-            prev.to, prev.quests, prev.xp, prev.minutes = l2, prev.quests + n, prev.xp + xp, prev.minutes + mins
-        else
-            legs[#legs + 1] = { zone = best.zone, name = best.s.name, from = startL, to = l2, quests = n, xp = xp, minutes = mins, travel = tr, first = first }
-        end
-        lvl, xpIn = l2, x2
-        cur = best.zone
-        first = false
-        if l2 == startL and n < 3 then break end
-    end
-    return legs
-end
-
 
 ---------------------------------------------------------------------
 -- Guide route: the classic zone order that levelling guides use, by faction. Each leg is { from, to, zone name, note }.
@@ -984,6 +847,7 @@ local START = { Orc = { "Durotar" }, Troll = { "Durotar" }, Tauren = { "Mulgore"
 
 local function normName(n) return (tostring(n or ""):lower():gsub("^the ", ""):gsub("[^%a]", "")) end
 
+-- a zone's stats by its name
 function M:ZoneByName(name)
     local stats = self.stats or {}
     self.nameIndex = self.nameIndex or {}
@@ -1000,13 +864,14 @@ end
 local function legQuests(self, zone, from, to)
     local st = self.stats and self.stats[zone]
     local ix = self.index
-    if not (st and ix) then return 0, 0, 0 end
-    local ready, log, xp = 0, 0, 0
+    if not (st and ix) then return 0, 0, 0, 0 end
+    local ready, log, xp, done = 0, 0, 0, 0
     local NU = ns.NextUp
     for _, rec in ipairs(ix.byZone[zone] or {}) do
         local e = st.states[rec.id]
         local state, why = e and e[1], e and e[2]
         local okLvl = rec.lvl >= from - 3 and rec.lvl <= to + 3
+        if okLvl and state == "done" then done = done + 1 end
         if okLvl and not (self.char.skipped and self.char.skipped[rec.id]) then
             if state == "log" then log = log + 1
             elseif state == "available" or (state == "locked" and type(why) == "string" and (why:find("^needs level") or why:find("^after:"))) then
@@ -1018,9 +883,10 @@ local function legQuests(self, zone, from, to)
             end
         end
     end
-    return ready, log, xp
+    return ready, log, xp, done
 end
 
+-- the levelling route: the guide's zones in order, the first unfinished one for your level
 function M:GuideRoute()
     local stats = self:Stats()
     local P = self.profile
@@ -1037,19 +903,26 @@ function M:GuideRoute()
             if to > P.level or (to == P.level and from == P.level) then
                 local zone = self:ZoneByName(name)
                 if zone then
-                    local ready, log, xp = legQuests(self, zone, from, to)
+                    local ready, log, xp, done = legQuests(self, zone, from, to)
                     local leg = { zone = zone, name = stats[zone].name, from = from, to = to, note = note, quests = ready + log,
-                        ready = ready, log = log, xp = xp, minutes = (ready + log) * 6, guide = true }
-                    leg.empty = (ready + log) == 0
+                        ready = ready, log = log, xp = xp, done = done, minutes = (ready + log) * 6, guide = true }
+                    -- finished: nothing left, or 85% or more of this stop's quests done with only a couple left
+                    local total = ready + log + done
+                    leg.pct = total > 0 and math.floor(done / total * 100 + 0.5) or 0
+                    leg.empty = (ready + log) == 0 or (total >= 6 and done / total >= 0.85 and (ready + log) <= 2)
                     leg.current = (from <= P.level and P.level < to) or (P.level < from and not legs[1])
                     legs[#legs + 1] = leg
                 end
             end
         end
     end
-    -- first leg with quests left is where you should be now
+    -- where to go now, like a printed guide: the stop for your level (its range covers your level), unless you have
+    -- finished it; then the next stop that is not finished. Your quest log and what is nearby do not change this.
     local nowLeg
-    for _, l in ipairs(legs) do if not l.empty then nowLeg = l; break end end
+    for _, l in ipairs(legs) do
+        if not l.empty and l.from <= P.level + 1 then nowLeg = l; break end
+    end
+    if not nowLeg then for _, l in ipairs(legs) do if not l.empty then nowLeg = l; break end end end
     for _, l in ipairs(legs) do l.now = (l == nowLeg) end
     if nowLeg then
         local tr = (nowLeg.zone == here) and { min = 0, kind = "here" } or self:TravelEstimate(nowLeg.zone)
@@ -1084,9 +957,11 @@ function M:RouteList()
             for j = i + 1, #legs do if not legs[j].empty then nxt = legs[j]; break end end
             e.pros, e.cons = {}, {}
             if leg.empty then
-                e.cons[1] = "Nothing left here for " .. lv .. ": you have done it, or its quests are gone. Skip it."
+                e.cons[1] = (leg.ready + leg.log) == 0 and ("Nothing left here for " .. lv .. ": you have done it, or its quests are gone. Skip it.")
+                    or (("Done for %s: %d%% of its quests finished, only %d left. Move on."):format(lv, leg.pct or 0, leg.ready + leg.log))
             else
-                e.pros[1] = string.format("The guide's stop for %s: %d quest%s for you here (%d to pick up, %d in your log)", lv, leg.quests, leg.quests == 1 and "" or "s", leg.ready, leg.log)
+                e.pros[1] = string.format("The guide's stop for %s: %d quest%s for you here (%d to pick up, %d in your log)%s", lv, leg.quests, leg.quests == 1 and "" or "s", leg.ready, leg.log,
+                    (leg.done or 0) > 0 and string.format(", %d%% done", leg.pct or 0) or "")
                 if leg.xp > 0 then e.pros[#e.pros + 1] = string.format("About %s XP from these quests (an estimate, kills not counted)", M.Short(leg.xp)) end
                 if leg.travel and leg.travel > 0 then e.pros[#e.pros + 1] = "Trip from here: " .. M.MinutesText(leg.travel) end
             end
@@ -1099,7 +974,6 @@ function M:RouteList()
     end
     return out
 end
-
 
 ---------------------------------------------------------------------
 -- Quest log clean-up: which logged quests to drop to make room. Class and profession quests, and quests you can hand in, are kept.
@@ -1262,6 +1136,7 @@ function M:Locate(rec, kind)
     if not src then return nil end
     local pm, ppx, ppy = self:PlayerPos()
     local best
+    -- add a quest's NPC or object to the list of places
     local function consider(entity, id, fallback)
         local E = ix.lib[entity]
         if not (E and E.Get) then return end
@@ -1301,6 +1176,7 @@ function M:ShowMap(uiMap, asked)
     -- asked: you clicked something to go there. The setting only covers the map opening by itself.
     if not (self.db.openMap or asked) or not uiMap or (ns.Off and ns.Off("map")) then return end
     if InCombatLockdown and InCombatLockdown() then return end
+    if not ns.MayOpenGameUI(asked and "The waypoint is set. Open the map to see it." or nil) then return end
     pcall(function()
         local UI = self.UI
         if UI and UI.frame and UI.frame:IsShown() then
@@ -1333,6 +1209,7 @@ end
 M.hookedFrames = setmetatable({}, { __mode = "k" })
 function M:OpenQuest(questId)
     if InCombatLockdown and InCombatLockdown() then return false end
+    if not ns.MayOpenGameUI("Open your quest log to see that quest.") then return false end
     local idx = C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questId)
     if not idx or idx <= 0 then return false end
     local opened
@@ -1367,6 +1244,7 @@ function M:OpenQuest(questId)
     return opened
 end
 
+-- set a waypoint (TomTom or the game's own)
 function M:Waypoint(loc, openMap)
     if not (loc and loc.x) then
         ns:Print("No map location is known for that one.")
@@ -1529,6 +1407,7 @@ local function className(mask)
     return #names > 0 and table.concat(names, ", ") or nil
 end
 
+-- what a quest needs: level, class, reputation, earlier quests
 function M:Requirements(rec)
     local r = {}
     r[#r + 1] = string.format("Level %d (quest level %d)", rec.minLvl, rec.lvl)
@@ -1549,6 +1428,7 @@ function M:Requirements(rec)
     return r
 end
 
+-- explain why a quest is or is not available (/et zones why)
 function M:Why(text)
     local ix = self:BuildIndex()
     if not ix then ns:Print(self.indexError or "No quest data."); return end

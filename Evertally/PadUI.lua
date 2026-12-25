@@ -5,7 +5,6 @@ local ADDON, ns = ...
 local P = {}
 ns.Pad = P
 local Art, W = ns.Art, ns.Widgets
-local ACCENT = (Art and Art.GOLD) or { 0.91, 0.70, 0.31 }
 
 local function inCombat() return InCombatLockdown and InCombatLockdown() end
 
@@ -72,6 +71,7 @@ local function padUISet(on)
     return (pcall(Settings.SetValue, PADUI, on and true or false))
 end
 
+-- every gamepad setting this client has
 function P.Probe()
     -- every game setting with "gamepad" in its name, found from the game's own list of console commands
     local found = {}
@@ -265,12 +265,15 @@ function P:Stage2(on)
     if ns.Hub and ns.Hub.frame and ns.Hub.current == "pad" then ns.Hub:RefreshPage() end
 end
 
+-- switch Wayfarer mode on or off: scale, controller and the settings it changes
 function P:Apply(on)
     if ns.Off("padscale") then ns:Print("Wayfarer mode is switched off by /et safe padscale. Turn that switch back on and /reload.") return false end
     if inCombat() then ns:Print("The game does not allow these changes during combat. Try again when it ends.") return false end
     local d = P.D()
     local cv = P.ControllerCVar()
-    if on then
+    -- keep your camp settings only when leaving camp: taking to the road again while already on it must not overwrite
+    -- them with the road settings (that left the UI scale and controller mode on after coming back)
+    if on and (not d.on or not d.prev) then
         local N = ns.NextUp
         d.prev = { use = GetCVar("useUiScale"), ui = GetCVar("uiScale"), pad = cv and GetCVar(cv) or nil, padName = cv,
             layout = select(2, P.Layouts()), cScale = N and N.db and N.db.scale, cRows = N and N.db and N.db.rows, display = ns.db.general.display, hubScale = ns.db.general.hubScale or false,
@@ -283,7 +286,12 @@ function P:Apply(on)
         d.stage = on and "on" or "off"
         ns:Print("Switching the gamepad UI " .. (on and "on" or "off") .. ". The game will reload the interface, then the rest is applied.")
         if C_Timer and C_Timer.After then
-            C_Timer.After(3, function() if d.stage then P:Stage2(d.stage == "on") end end)   -- only runs if no reload happened
+            C_Timer.After(3, function()                     -- only runs if no reload happened
+                if not d.stage then return end
+                P:Stage2(d.stage == "on")
+                -- this client did not reload by itself: the controller interface only switches after a reload, so offer one
+                if StaticPopup_Show then StaticPopup_Show("EVERTALLY_PAD_RELOAD", on and "on" or "off") end
+            end)
         end
         padUISet(on)
         return true
@@ -309,6 +317,14 @@ stageWatch:SetScript("OnEvent", function(_, event)
 end)
 
 function P:Toggle() return self:Apply(not P.IsOn()) end
+
+-- the game's controller interface only changes after a reload; when the game does not reload by itself, ask
+StaticPopupDialogs["EVERTALLY_PAD_RELOAD"] = {
+    text = "Evertally: the rest of Wayfarer is done. The game's controller interface switches %s after a reload. Reload now?",
+    button1 = "Reload", button2 = "Later",
+    OnAccept = function() ReloadUI() end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
 
 -- a key / controller binding (Esc > Options > Keybindings > AddOns > Evertally) and the global it calls
 _G.BINDING_HEADER_EVERTALLY = "Evertally"
@@ -346,6 +362,7 @@ end
 ---------------------------------------------------------------------
 function P.Page()
     local status, sub, toggle, dot
+    -- repaint the Wayfarer panel
     local function paint()
         local on = P.IsOn()
         if status then
@@ -511,7 +528,7 @@ local function padListen(on)
     local cv = P.ControllerCVar()
     if not cv or ns.Off("padscale") then return end
     if on then
-        if GetCVar(cv) == "0" and pcall(SetCVar, cv, "1") then couch.restore = cv end
+        if GetCVar(cv) == "0" and not ns.PadBarActive() and pcall(SetCVar, cv, "1") then couch.restore = cv end
     elseif couch.restore then
         pcall(SetCVar, couch.restore, "0")
         couch.restore = nil
@@ -523,6 +540,7 @@ local function clamp(v, lo, hi, step)
     return math.max(lo, math.min(hi, v))
 end
 
+-- a slider row for the Wayfarer panel
 local function slider(label, key, lo, hi, apply)
     return {
         text = function() return label end,
@@ -534,6 +552,7 @@ local function slider(label, key, lo, hi, apply)
     }
 end
 
+-- move to the next or previous Wayfarer profile
 local function profileStep(dir)
     local d = P.D()
     local names = { "" }
@@ -559,6 +578,7 @@ end
 
 local function close() if couch then couch:Hide() end end
 
+-- accept the Wayfarer settings
 local function accept()
     local on = P.IsOn()
     close()                      -- puts the controller setting back before the switch reads it
@@ -590,6 +610,7 @@ local ROWS = {
     },
 }
 
+-- repaint the couch menu
 local function paintCouch()
     local rows = ROWS[couch.mode]
     for i, b in ipairs(couch.rows) do
@@ -613,6 +634,7 @@ local function paintCouch()
     end
 end
 
+-- run a couch menu action
 local function press(action)
     local rows = ROWS[couch.mode]
     local r = rows[couch.focus]
@@ -727,7 +749,7 @@ function P:ShowBig(mode)
     couch:SetScale(math.min(1.5, sh * 0.92 / height, sw * 0.92 / CW))
     padListen(true)
     couch:EnableKeyboard(true)
-    if couch.EnableGamePadButton then couch:EnableGamePadButton(true) end
+    if couch.EnableGamePadButton and not (ns.GameNavActive and ns.GameNavActive()) then couch:EnableGamePadButton(true) end
     couch:Show()
     paintCouch()
     return true
@@ -737,6 +759,7 @@ function P.Big() return couch end
 
 -- Ask when the screen changes size (streaming to a tablet or TV switches the resolution). It only asks: nothing changes without A or a tap.
 local pendingAsk
+-- after a resolution change, ask whether the screen looks right
 local function checkScreen()
     pendingAsk = nil
     if not ns.db or ns.Off("padscale") or inCombat() then return end
@@ -775,18 +798,19 @@ ns.Nav = Nav
 local WINDOWS = {
     "EvertallyKeys", "StaticPopup", "EvertallyMenu", "EvertallyArtPreview", "EvertallyHandyShare", "EvertallyHandyEdit", "EvertallyDebug",
     "EvertallyDebugPanel", "questCard", "EvertallyPartySync", "EvertallyMixer", "EvertallyTalkFrame", "EvertallyPricesWindow",
-    "EvertallyConfig", "EvertallyZones", "EvertallyHandy", "EvertallyHub", "ledgerPanel",
+    "EvertallyConfig", "EvertallyZones", "EvertallyHandy", "EvertallyHub", "ledgerPanel", "EvertallyRecap", "EvertallyMail",
 }
 -- panels that sit on screen while you play: they only take the controller after you ask ("Control on-screen panels")
 local HUD = {
     "EvertallyNextUp", "EvertallyPulse", "EvertallyPulsePanel", "EvertallyMeter", "EvertallyRollButton", "EvertallyMinimapButton",
-    "EvertallyNpcSheet", "EvertallyToast", "EvertallyScanToast",
+    "EvertallyNpcSheet", "EvertallyScanToast",
 }
 
 local released = {}        -- frames you backed out of with B that cannot be closed
 local state = { on = false, hud = false, move = false, target = nil, focus = nil, hudIndex = 1 }
 local driver, hl, bar, keys
 
+-- a game window by name
 local function get(name)
     if name == "StaticPopup" then
         for i = 1, 4 do
@@ -830,6 +854,7 @@ end
 
 local function kindOf(o) return o.GetObjectType and o:GetObjectType() end
 
+-- whether controller navigation can press this button
 local function usable(o)
     if o.IsProtected and o:IsProtected() then return false end          -- the game does not let an addon press these
     local k = kindOf(o)
@@ -851,8 +876,10 @@ local function rect(o)
     return l * s, b * s, w * s, h * s
 end
 
+-- every button controller navigation can reach in a window
 local function collect(root)
     local out = {}
+    -- walk a frame's children, depth first
     local function walk(f, depth)
         if depth > 12 or not f.GetChildren then return end
         for _, c in ipairs({ f:GetChildren() }) do
@@ -1003,10 +1030,12 @@ local function listStep(o, dir)
     return true
 end
 
+-- scroll the window being controlled
 local function scroll(delta)
     local function try(f) local w = f and script(f, "OnMouseWheel"); if w then pcall(w, f, delta) return true end end
     local from = state.focus and ancestor(state.focus, function(p) return script(p, "OnMouseWheel") ~= nil end)
     if try(from) then return end
+    -- find a frame that scrolls
     local function find(f, depth)
         if depth > 12 or not f.GetChildren then return end
         for _, c in ipairs({ f:GetChildren() }) do
@@ -1038,6 +1067,7 @@ local function moveBy(dx, dy)
     savePosition(f)
 end
 
+-- resize the window being controlled
 local function resize(dir)
     local f = state.target
     for _, w in pairs(ns.windows or {}) do
@@ -1063,6 +1093,7 @@ end
 
 local function movable(f) return f and f.IsMovable and f:IsMovable() and not (f.IsProtected and f:IsProtected()) end
 
+-- close the window being controlled
 local function close()
     local f = state.target
     if not f then return end
@@ -1084,6 +1115,7 @@ local function hubPage(dir)
 end
 
 local update
+-- one controller action on the window being controlled
 local function act(a)
     local f = state.target
     if not f then return end
@@ -1129,6 +1161,7 @@ Nav.Act = act
 ---------------------------------------------------------------------
 Nav.NextIn = function(a, b, c) return nextIn(a, b, c) end
 local ROWS_OF_KEYS = { "1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-" }
+-- the on-screen keyboard for typing in a text box with a controller
 function Nav.Keyboard(box)
     if not keys then
         local f = CreateFrame("Frame", "EvertallyKeys", UIParent)
@@ -1191,19 +1224,21 @@ local KEY = {
     BACKSPACE = "more", M = "move", PAGEUP = "scrollup", PAGEDOWN = "scrolldown", TAB = "next",
 }
 
+-- start or stop listening to controller buttons
 local function listen(on)
     if state.on == on then return end
     state.on = on
     local f = driver
     if on then
         local cv = P.ControllerCVar()
-        if cv and GetCVar(cv) == "0" and not ns.Off("padscale") and pcall(SetCVar, cv, "1") then state.restore = cv end
+        if cv and GetCVar(cv) == "0" and not ns.Off("padscale") and not ns.PadBarActive() and pcall(SetCVar, cv, "1") then state.restore = cv end
         f:EnableKeyboard(true)
         if f.EnableGamePadButton then f:EnableGamePadButton(true) end
     else
         f:EnableKeyboard(false)
         if f.EnableGamePadButton then f:EnableGamePadButton(false) end
-        if state.restore then pcall(SetCVar, state.restore, "0"); state.restore = nil end
+        if state.restore and not ns.PadBarActive() then pcall(SetCVar, state.restore, "0") end
+        state.restore = nil
     end
 end
 
@@ -1214,8 +1249,11 @@ local function idle()
     listen(false)
 end
 
+-- follow the open windows and keep the controller focus on the right one
 update = function()
     if not driver then return end
+    -- the game's own controller navigation is running: leave the controller to it (it reaches Evertally's windows too)
+    if ns.GameNavActive and ns.GameNavActive() then return idle() end
     if inCombat() or not P.IsOn() or (couch and couch:IsShown()) then
         if inCombat() then state.hud = false end
         return idle()
@@ -1247,6 +1285,13 @@ update = function()
     bar:Show()
 end
 Nav.Update = update
+
+-- give the controller back to the game for this panel (B does the same); it takes it again next time the panel opens
+function Nav.Release(f)
+    if not f then return end
+    released[f] = true
+    if update then pcall(update) end
+end
 
 function Nav.ControlScreen()
     if inCombat() then ns:Print("Not during combat.") return end

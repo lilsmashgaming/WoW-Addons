@@ -20,6 +20,7 @@ end)
 -- Gamepad action bar scale (/et padscale). The bar is Blizzard's GamepadMainActionBarFrame. Only its scale is touched, and only out of
 -- combat (the bar is a protected frame); a change asked for in combat waits until combat ends. Behind the "padscale" safe switch.
 local PADBAR = "GamepadMainActionBarFrame"
+-- apply the Wayfarer interface scale when it is set
 function ns:ApplyPadScale()
     local g = ns.db and ns.db.general
     local want = g and g.padScale
@@ -45,6 +46,7 @@ padWatch:SetScript("OnEvent", function(_, event, arg1)
     if C_Timer and C_Timer.After and event ~= "PLAYER_REGEN_ENABLED" then C_Timer.After(2, function() ns:ApplyPadScale() end) end
 end)
 
+-- start the addon once the player is in the world: modules, windows, hooks and timers
 function ns:Start()
     if not ns.db then ns:InitDB() end
     ns.inCombat = InCombatLockdown and InCombatLockdown() or false
@@ -99,6 +101,7 @@ local HELP = {
     "/et debug           open the debug panel (buttons run the checks, Ctrl+C copies the result); /et debug chat toggles extra chat messages",
 }
 
+-- print every row with its current value (for /et rows)
 local function dump()
     for _, id in ipairs(ns.rowOrder) do
         local def = ns.rows[id]

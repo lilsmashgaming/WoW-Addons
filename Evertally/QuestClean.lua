@@ -8,6 +8,7 @@ ns.Clean = C
 local ROW_H = 34
 local function inCombat() return InCombatLockdown and InCombatLockdown() end
 
+-- abandon a quest (not in combat)
 local function abandon(id)
     if inCombat() then ns:Print("Not in combat.") return false end
     local Q = _G.C_QuestLog
@@ -61,6 +62,7 @@ function C.DropChecked()
     for id, v in pairs(C.checked) do if v then ids[#ids + 1] = id end end
     if #ids == 0 then return end
     local i, n, failed = 0, 0, {}
+    -- abandon the next quest in the list
     local function step()
         i = i + 1
         local id = ids[i]
@@ -81,9 +83,11 @@ function C.DropChecked()
     step()
 end
 
+-- the quest log clean-up page
 function C.Page()
     local rows = {}
     local body, child, summary
+    -- a row of the clean-up list (made once, reused)
     local function row(i)
         local r = rows[i]
         if r then return r end
@@ -123,6 +127,7 @@ function C.Page()
         local nStrong = 0; for _, q in ipairs(drop) do if q.strong then nStrong = nStrong + 1 end end
         summary:SetText(("%d quests in your log: %d to drop, %d your call, %d to keep (on your route, class, or ready to hand in)."):format(total, nStrong, #drop - nStrong, keepN or 0))
         local y, n = -4, 0
+        -- place a list of quests under its heading
         local function place(list, isDrop)
             for _, q in ipairs(list) do
                 n = n + 1

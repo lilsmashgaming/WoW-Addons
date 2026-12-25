@@ -121,6 +121,7 @@ function M:Newest()
     return t
 end
 
+-- send a friend every price, history point and gathering spot newer than since
 function M:SendSince(to, since)
     local db = self.db
     local p = prices()
@@ -164,6 +165,7 @@ end
 -- taking in: newer wins for prices, new history points are added, spots merge with yours
 ---------------------------------------------------------------------
 local inbox = {}       -- gameAccountID -> { items, hist, nodes } counts for this swap
+-- take prices from a friend: newer wins, only sane values
 function M:TakePrices(body, box)
     local p = prices()
     if not (p and self.db.prices) then return end
@@ -171,7 +173,10 @@ function M:TakePrices(body, box)
     for rec in body:gmatch("[^;]+") do
         local id, lo, typ, qty, t = rec:match("^(%w+),(%w+),(%w+),(%w+),(%w+)$")
         id, lo, typ, qty, t = d36(id), d36(lo), d36(typ), d36(qty), d36(t)
-        if id and lo and t and t <= now() + 600 then
+        -- only sane values: a real item id, a price under 100,000 gold, a time that is not in the future
+        if id and lo and t and id < 1000000 and lo > 0 and lo < 1e9 and t > 0 and t <= now() + 600 then
+            typ = (typ and typ > 0 and typ < 1e9) and typ or lo
+            qty = (qty and qty < 1e7) and qty or 0
             local mine = p.items[id]
             if not mine or (type(mine[5]) == "number" and mine[5] < t) or type(mine[5]) ~= "number" then
                 p.items[id] = { lo, typ, qty, mine and mine[4], t, false }
@@ -181,6 +186,7 @@ function M:TakePrices(body, box)
     end
 end
 
+-- take history points from a friend, kept in time order, only from the sharing window
 function M:TakeHist(body, box)
     local p = prices()
     if not (p and self.db.prices) then return end
@@ -189,7 +195,10 @@ function M:TakeHist(body, box)
         local id, h, lo, q = rec:match("^(%w+),(%w+),(%w+),(%w+)$")
         id, h, lo, q = d36(id), d36(h), d36(lo), d36(q)
         if h then h = h / 4 end
-        if id and h and lo then
+        local nowH = now() / 3600
+        -- only points from the sharing window, with a sane price, for a real item; at most 300 points per item
+        if id and h and lo and id < 1000000 and lo > 0 and lo < 1e9 and (q or 0) < 1e7
+            and h <= nowH + 0.2 and h >= nowH - (HIST_DAYS + 1) * 24 and #(p.hist[id] or {}) < 900 then
             local l = p.hist[id] or {}
             p.hist[id] = l
             local have = false
@@ -205,13 +214,18 @@ function M:TakeHist(body, box)
     end
 end
 
+-- take gathering spots from a friend and merge them with yours
 function M:TakeNodes(body, box, who)
     local G = ns.Gather
     if not (G and G.MergeNode and self.db.nodes) then return end
     for rec in body:gmatch("[^;]+") do
         local map, k, x, y, n, t, name = rec:match("^(%d+),(%a+),([%d%.]+),([%d%.]+),(%d+),(%d+),(.*)$")
         map, x, y, n, t = tonumber(map), tonumber(x), tonumber(y), tonumber(n), tonumber(t)
-        if map and x and y and (k == "mining" or k == "herb") then
+        -- the name is shown in tooltips: no "|" codes (links, textures, colours), and kept short
+        name = (name or ""):gsub("|", ""):sub(1, 40)
+        if t and t > now() + 600 then t = now() end
+        if map and x and y and map < 100000 and x >= 0 and x <= 1 and y >= 0 and y <= 1 and (k == "mining" or k == "herb") then
+            n = math.min(n or 1, 999)
             if G:MergeNode(map, k, name ~= "" and name or nil, x, y, n or 1, t or 0, who) then box.nodes = box.nodes + 1 end
         end
     end
@@ -239,6 +253,8 @@ function M:OnAddon(event, prefix, text, channel, senderID)
         if newest > (pe.got or 0) then send(senderID, ("R|%d"):format(pe.got or 0)) end
         if not pe.helloBack or now() - pe.helloBack > 60 then pe.helloBack = now(); send(senderID, ("H|%d|%d"):format(VER, self:Newest())) end
     elseif kind == "R" then
+        -- send what they asked for at most once every 2 minutes per friend, so a request can never make you flood Battle.net
+        if pe.sentAt and now() - pe.sentAt < 120 then return end
         local since = tonumber(body) or 0
         self:SendSince(senderID, since)
         pe.sentAt = now()
@@ -246,7 +262,7 @@ function M:OnAddon(event, prefix, text, channel, senderID)
     elseif kind == "Y" then self:TakeHist(body, box)
     elseif kind == "N" then self:TakeNodes(body, box, friend.tag)
     elseif kind == "E" then
-        local newest = tonumber(body:match("^(%d+)")) or 0
+        local newest = math.min(tonumber(body:match("^(%d+)")) or 0, now() + 600)    -- never a time in the future
         pe.got = max(pe.got or 0, newest)
         -- their scan is newer than yours: the Ledger says "Last scan ... by <friend>"
         local p = prices()

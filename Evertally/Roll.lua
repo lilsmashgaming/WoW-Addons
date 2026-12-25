@@ -35,6 +35,7 @@ end
 -- the show
 ---------------------------------------------------------------------
 local show
+-- the roll board (built once)
 local function makeShow()
     if show then return show end
     local f = CreateFrame("Frame", "EvertallyRollShow", UIParent)
@@ -77,6 +78,7 @@ local function makeShow()
     return f
 end
 
+-- a colour from red to green by how high the roll is
 local function colorFor(v, hi)
     local p = (hi > 1) and (v - 1) / (hi - 1) or 1
     if v == hi then return 1, 0.82, 0.1 end
@@ -99,6 +101,7 @@ end
 
 -- recent rolls by everyone, newest kept for a minute
 R.recent = {}
+-- paint the roll board
 local function paintBoard()
     local f = makeShow()
     local now = GetTime()
@@ -121,6 +124,7 @@ end
 -- state of the current spin
 local spin = nil   -- { start, lo, hi, result, landed, landAt, nextTick, shown }
 
+-- show the real roll result
 local function land(f, s)
     s.landed = true
     s.landAt = GetTime()
@@ -138,6 +142,7 @@ local function land(f, s)
     else snd("LOOT_WINDOW_COIN_SOUND", 120) end
 end
 
+-- spin the numbers, slowing down until they land
 local function onUpdate(f, elapsed)
     local s = spin
     if not s then return end
@@ -186,6 +191,7 @@ local function onUpdate(f, elapsed)
     end
 end
 
+-- start the roll show
 local function startShow(lo, hi, who)
     local f = makeShow()
     f:SetAlpha(1)
@@ -211,6 +217,7 @@ local function logLine(t)
 end
 R.Log = logLine
 
+-- send /roll
 local function sendRoll(lo, hi)
     local ok = pcall(function()
         if _G.RandomRoll then RandomRoll(lo, hi)
@@ -291,6 +298,7 @@ end)
 -- the button
 ---------------------------------------------------------------------
 local RANGES = { 100, 20, 6, 1000 }
+-- the roll button
 function R.Button()
     if R.btn then return R.btn end
     local b = CreateFrame("Button", "EvertallyRollButton", UIParent)
@@ -346,6 +354,7 @@ function R.Button()
     return b
 end
 
+-- /et roll commands
 function R.Slash(arg)
     arg = tostring(arg or ""):lower()
     if arg == "show" then D().shown = true; R.Button():Show(); return end

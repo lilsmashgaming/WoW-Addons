@@ -54,6 +54,7 @@ function M:BankBagIds()
     return ids
 end
 
+-- read every bag slot: item counts and free slots
 local function scanBags(ids)
     local out, slots, used = {}, 0, 0
     local C = _G.C_Container
@@ -73,6 +74,7 @@ local function scanBags(ids)
     return out, slots, used
 end
 
+-- save what this character carries
 function M:ScanBags()
     local rec = self:Inv(true)
     if not rec then return end
@@ -87,6 +89,7 @@ function M:ScanBags()
     self:ScanEquipped()
 end
 
+-- save what this character wears
 function M:ScanEquipped()
     local rec = self:Inv(true)
     if not rec then return end
@@ -109,6 +112,7 @@ function M:BankOpen()
     return f and f.IsShown and f:IsShown() or false
 end
 
+-- save the bank (only while it is open)
 function M:ScanBank()
     if not self:BankOpen() then return end
     local rec = self:Inv(true)
@@ -120,6 +124,7 @@ function M:ScanBank()
     self.lastBankScan = ("%d slots, %d stacks"):format(slots, used)
 end
 
+-- save the mailbox items
 function M:ScanMail()
     if not (GetInboxNumItems and GetInboxItem) then return end
     local rec = self:Inv(true)
@@ -147,7 +152,6 @@ local due
 local function later(fn)
     if _G.C_Timer and C_Timer.After then C_Timer.After(0.5, fn) else fn() end
 end
-local function guarded(fn) return function() local ok = pcall(fn) return ok end end
 
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "PLAYERBANKSLOTS_CHANGED",
     "PLAYERBANKBAGSLOTS_CHANGED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MAIL_INBOX_UPDATE", "MAIL_CLOSED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",

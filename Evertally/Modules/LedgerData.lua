@@ -26,6 +26,7 @@ local EVENTS = {
 ---------------------------------------------------------------------
 local SALES_MAX = 2000
 
+-- this faction's ledger store (sales, vendor prices, recipes), created on first use
 function M:Store()
     local d = self.db
     if not d then return nil end
@@ -197,6 +198,7 @@ function M:VendorSnapshot()
     self.vend = { bags = self:BagCounts(), money = (GetMoney and GetMoney()) or 0, at = now() }
 end
 
+-- what a vendor visit changed in your bags, to learn vendor buy prices
 function M:VendorDiff()
     local v = self.vend
     if not (v and self.vendorOpen) then return end
@@ -311,7 +313,7 @@ function M:ReadRecipes()
             end
         end
     end
-    d.recipes[ck][pname] = { time = now(), count = count, list = out }
+    d.recipes[ck][pname] = { time = now(), count = count, list = out, skillLine = num(prof.professionID) }
     self.recipeRead = { prof = pname, count = count, at = now() }
     self.recipeIdx = nil
 end
@@ -326,6 +328,7 @@ end
 -- events
 ---------------------------------------------------------------------
 local frame
+-- start the collectors: mail, vendor, skills and bag changes
 function M:StartCollectors()
     if _G.C_Timer and C_Timer.After then C_Timer.After(5, function() if M.SaveSkills then pcall(M.SaveSkills, M) end end) end
     if frame then return end
@@ -347,6 +350,7 @@ function M:StartCollectors()
                 if M.vendorOpen then M:VendorDiff() end
             elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
                 M:ReadRecipes()
+                if M.OpenPending then M:OpenPending() end
             elseif event == "OWNED_AUCTIONS_UPDATED" then
                 if M.ReadOwned then M:ReadOwned() end
             elseif event == "AUCTION_CANCELED" then
@@ -391,9 +395,12 @@ function M:Confidence()
 end
 
 -- price you can reasonably expect for one item on the auction house (typical price), and the lowest, from the last scan
+-- the price used for every cost and profit: the cheapest listing right now. Materials cost what the cheapest ones
+-- cost to buy, and a result sells for what it must compete with. "Typical" is only shown for reference.
+-- Returns price, lowest, quantity, typical.
 function M:Market(id)
     local lo, typ, qty = self:GetPrice(id)
-    return typ or lo, lo, qty
+    return lo or typ, lo, qty, typ
 end
 
 -- price range seen over the last `days` days of history: min, max, points
@@ -428,6 +435,7 @@ end
 -- your own record for an item: how many you sold, how many expired unsold, and how long sold ones took (hours, median)
 -- your own results for an item over the last OWN_DAYS: items sold, items expired (split by why), items cancelled
 local OWN_DAYS = 30
+-- your own sales of an item: how many, average price, last sale
 function M:OwnStats(id)
     local s = self:Store()
     local o = { sold = 0, expired = 0, expCut = 0, expFair = 0, expUnknown = 0, cancelled = 0, sales = 0 }
@@ -449,12 +457,6 @@ function M:OwnStats(id)
     return o
 end
 
--- kept for older callers: sold, expired, (no time-to-sell), cancelled
-function M:OwnRecord(id)
-    local o = self:OwnStats(id)
-    return o.sold, o.expired, nil, o.cancelled
-end
-
 -- How well does an item sell? A grade (good / moderate / bad / unknown) with the evidence behind it.
 --   1. Your own results come first, when there are enough of them (last 30 days): items sold against items that
 --      expired at a fair price. Expiring while someone listed it cheaper is a price problem, so it does not count
@@ -464,6 +466,7 @@ end
 -- Returns { grade, basis ("you" / "market"), kind (older callers: steady / burst / spike / slow / unknown), label, ... }
 local DEMAND_DAYS, SPIKE = 14, 0.35
 local GRADE_LABEL = { good = "Good", moderate = "Moderate", bad = "Bad", unknown = "Unknown" }
+-- how an item sells: steady, spiky or slow, from how its supply moves between scans
 function M:Demand(id)
     local out = { grade = "unknown", kind = "unknown" }
     local o = self:OwnStats(id)
@@ -534,8 +537,6 @@ function M:Demand(id)
         or "Not enough scans or sales yet."
     return out
 end
-
-local function ageHours(t) return (now() - (t or 0)) / 3600 end
 
 -- price of one reagent: the cheaper of what a vendor charges and the auction price. Returns price, source
 function M:ReagentCost(id, preferAh)
@@ -707,9 +708,6 @@ function M:Learned()
     return { scans = scans, items = p.count or 0, sales = #(s.sales or {}), vendorPrices = nv, recipes = nr,
         cut = cut, cutLearned = learned, conf = conf, why = why }
 end
-
-function M:OnEnableData() self:StartCollectors() end
-function M:OnDisableData() self:StopCollectors() end
 
 -- report lines
 function M:LedgerProbe(add)

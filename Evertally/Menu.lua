@@ -5,7 +5,6 @@
 --   checked  true/false shows an on/off tick on the left (nil = no tick column).
 -- Hovering a row lights it with a gold bar; danger items are red and get a divider above them.
 local ADDON, ns = ...
-local W = ns.Widgets
 local Menu = {}
 ns.Menu = Menu
 
@@ -67,8 +66,7 @@ function Menu:Close()
     self.catcher:Hide()
 end
 
-function Menu:IsOpen() return self.frame and self.frame:IsShown() end
-
+-- one row of the popup menu
 local function newRow(f)
     local b = CreateFrame("Button", nil, f)
     b.hl = b:CreateTexture(nil, "BACKGROUND")

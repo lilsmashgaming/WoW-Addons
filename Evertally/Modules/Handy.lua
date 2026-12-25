@@ -56,7 +56,6 @@ M.ICON_LABELS = { bronze = "Bronze", silver = "Silver", gold = "Gold", platinum 
     check = "Check", lock = "Lock", star = "Star", compass = "Compass", pin = "Pin", arrow = "Arrow", dot = "Dot", coin = "Coin", clock = "Clock" }
 local ICONOK = {}
 for _, n in ipairs(Art.ICON_NAMES or {}) do ICONOK[n] = true end
-function M.ValidIcon(name) return name and ICONOK[name] and true or false end
 
 -- the icon a note draws with: its own pick, else its preset's
 function M:IconOf(note)
@@ -224,6 +223,7 @@ function M:FillTip(tt, note, layer)
     return true
 end
 
+-- right-click menu of a pin: edit, move to shared or this character, remove
 function M:PinMenu(anchor, note, layer)
     local other = (layer == "char") and "shared" or "char"
     ns.Menu:Open(anchor, {
@@ -242,6 +242,7 @@ end
 -- World map pins
 ---------------------------------------------------------------------
 local mapPins = {}
+-- a waymark pin button for the world map or minimap
 local function newPin(parent, onClick)
     local b = CreateFrame("Button", nil, parent)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -277,6 +278,7 @@ function M:MapCanvas()
     return c
 end
 
+-- draw the waymark pins for the map being shown
 function M:UpdateMapPins()
     local layer = self.mapLayer
     local wm = _G.WorldMapFrame
@@ -306,6 +308,7 @@ function M:UpdateMapPins()
     self.mapKey = table.concat({ tostring(map), tostring(scale), tostring(i), tostring(size) }, ":")
 end
 
+-- while the world map is open: redraw pins when the map or zoom changes
 local function mapTick(self, dt)
     M.mapAcc = (M.mapAcc or 0) + dt
     if M.mapAcc < 0.2 then return end
@@ -370,6 +373,7 @@ function M:MapButtonMenu(anchor)
     })
 end
 
+-- hook the world map once: a layer for pins and the right-click to add a note
 function M:HookMap()
     if self.mapReady then return true end
     if ns.Off and ns.Off("map") then return false end
@@ -447,6 +451,7 @@ local SPAN_IN = { [0] = 300, [1] = 240, [2] = 180, [3] = 120, [4] = 80, [5] = 50
 local miniPins = {}
 local mapSizeCache = {}
 
+-- how many yards a map is across (cached), for minimap distances
 local function mapYards(map)
     local c = mapSizeCache[map]
     if c == nil then
@@ -460,6 +465,7 @@ local function mapYards(map)
     return c
 end
 
+-- minimap pins: place the notes that are close enough, a few times a second
 local function miniTick(self, dt)
     M.miniAcc = (M.miniAcc or 0) + dt
     if M.miniAcc < 0.1 then return end
@@ -535,6 +541,59 @@ function M.TierOf(sub)
     return 0
 end
 
+-- Profession ranks (the same on WoW Forever as in classic): the skill you need to train a rank, the cap it lifts you to,
+-- and the character level it asks for (gathering professions ask for less). A trainer teaches its own rank and below.
+M.RANKS = {
+    { name = "Apprentice", at = 1,   cap = 75,  lvl = 5,  gather = 1 },
+    { name = "Journeyman", at = 50,  cap = 150, lvl = 10, gather = 1 },
+    { name = "Expert",     at = 125, cap = 225, lvl = 20, gather = 10 },
+    { name = "Artisan",    at = 200, cap = 300, lvl = 35, gather = 25 },
+}
+local GATHERING = { Mining = true, Herbalism = true, Skinning = true }
+
+-- "Expert 125-225 (level 20)" for a trainer rank, nil when the rank is unknown
+function M.RankRange(tier, prof)
+    local R = M.RANKS[tier or 0]
+    if not R then return nil end
+    local lvl = (prof and GATHERING[prof]) and R.gather or R.lvl
+    return ("%s %d-%d (level %d)"):format(R.name, R.at == 1 and 1 or R.at, R.cap, lvl)
+end
+
+-- your skill and cap in a profession, read from the game (nil when you do not have it)
+function M.MySkill(prof)
+    if not (GetProfessions and GetProfessionInfo) then return nil end
+    local list = { pcall(GetProfessions) }
+    for i = 2, #list do
+        local idx = list[i]
+        if idx then
+            local ok, name, _, rank, cap = pcall(GetProfessionInfo, idx)
+            if ok and name == prof and type(rank) == "number" and type(cap) == "number" then return rank, cap end
+        end
+    end
+end
+
+-- where you stand in a profession and what to train next, as one line (nil when you do not have it).
+-- Returns the line and the rank number you need from a trainer next (nil at the top rank).
+function M.NextRank(prof)
+    local rank, cap = M.MySkill(prof)
+    if not rank then return nil end
+    local nextI
+    for i, R in ipairs(M.RANKS) do if R.cap > cap then nextI = i; break end end
+    local head = ("%s %d/%d"):format(prof, rank, cap)
+    if not nextI then return head .. ": top rank, nothing more to train", nil end
+    local R = M.RANKS[nextI]
+    local need = GATHERING[prof] and R.gather or R.lvl
+    local lvl = UnitLevel and UnitLevel("player") or 1
+    local skillOK, lvlOK = rank >= R.at, lvl >= need
+    local state
+    if skillOK and lvlOK then state = "|cff73d98cready to train now|r"
+    elseif skillOK then state = ("|cffff8855reach level %d first|r"):format(need)
+    elseif lvlOK then state = ("|cffffd24a%d more skill|r"):format(R.at - rank)
+    else state = ("|cffff8855%d more skill|r"):format(R.at - rank) end
+    -- short: it sits on one line above the trainer list (the trainer rows show each rank's full range)
+    return ("%s  |cff6a6a74>|r  %s at %d, level %d: %s"):format(head, R.name, R.at, need, state), nextI
+end
+
 local function profOf(sub)
     local s = (sub or ""):lower()
     for _, p in ipairs(PROFS) do
@@ -551,6 +610,7 @@ end
 
 local function bitSet(v, bit) return v and bit and floor(v / bit) % 2 == 1 end
 
+-- faction bits used by QuestieDB for NPCs
 function M:FlagBits(lib)
     local bits = {}
     local en = lib.Enum and lib.Enum.npcFlags
@@ -564,6 +624,7 @@ function M:FlagBits(lib)
     return bits
 end
 
+-- trainers, vendors, innkeepers and other services from QuestieDB (built once)
 function M:Services()
     if self.services then return self.services end
     local ix = Z and Z:BuildIndex()
@@ -608,14 +669,13 @@ function M:Services()
     return list
 end
 
-
 ---------------------------------------------------------------------
 -- Items for sale: search a pattern / recipe / any item by name and see which vendors sell it, from QuestieDB.
 -- The item list is walked a slice per frame the first time (so the game never stalls) and kept for the session.
 ---------------------------------------------------------------------
 local ITEM_SLICE = 500
-function M:ItemIndexState() return self.itemIx end
 
+-- build the item search index from QuestieDB a slice at a time
 function M:StartItemIndex()
     if self.itemIx then return self.itemIx end
     local lib = _G.LibQuestieDB
@@ -698,6 +758,7 @@ function M:ItemVendors(id, fac, pw, ixz)
     return out
 end
 
+-- search items by name: who sells or drops them and where
 function M:SearchItems(query)
     local q = (query or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
     local ix = self:StartItemIndex()
@@ -874,12 +935,14 @@ local function atlasLevels()
     return byId, byName, true
 end
 
+-- dungeons and raids with their level range and entrance (built once)
 function M:Dungeons()
     if self.dungeonList then return self.dungeonList end
     local ix = Z and Z:BuildIndex()
     if not ix then return {} end
     local byId, byName, haveLevels = atlasLevels()
     local out = {}
+    -- add one dungeon or raid to the list
     local function add(id, raid)
         local d = ix.dungeons[id]
         if not (d and d[1] and type(d[4]) == "table") then return end
@@ -949,6 +1012,7 @@ function M:Counts()
     local function bump(k) out[k] = (out[k] or 0) + 1 end
     local here = Z:CurrentZone()
     local seen = {}
+    -- count a result in its category unless it belongs to the other faction
     local function count(r)
         if self:FactionHides(r, fac) then return end
         if here and r.zone == here then bump("here") end
@@ -1145,6 +1209,7 @@ end
 
 local function yn(v) return v and "|cff6fe07ayes|r" or "|cffff6060NO|r" end
 
+-- the Waymarks report: which QuestieDB parts this client has
 function M:Probe()
     local L = {}
     local function add(s) L[#L + 1] = s end
@@ -1193,6 +1258,7 @@ function M:Probe()
     return L
 end
 
+-- /et handy commands
 function M:Command(arg, rest)
     if arg == "probe" then
         for _, l in ipairs(self:Probe()) do print(l) end

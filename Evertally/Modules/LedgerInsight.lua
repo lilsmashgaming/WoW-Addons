@@ -151,6 +151,7 @@ function M:StopSellLoad()
     if self.sellFrame then self.sellFrame:SetScript("OnUpdate", nil); self.sellFrame = nil end
 end
 
+-- one step of the sell queue: post the next item when the auction house is ready
 function M:SellStep()
     local P = self.panel
     if not (P and P:IsShown() and self.page == "deals") then self:StopSellLoad() return end
@@ -187,6 +188,7 @@ function M:SellStep()
     end
 end
 
+-- how far the sell queue has got
 function M:SellProgress()
     local s, p = self:Store(), self:Prices()
     if not (s and p and p.items) then return 0, 0 end
@@ -326,8 +328,8 @@ end
 -- AtlasLoot's tables are only read at run time; none of its data is copied into Evertally.
 ---------------------------------------------------------------------
 local FARM_ADDON = "AtlasLootClassic_DungeonsAndRaids"
-local FARM_BELOW = 5            -- "below my level": the dungeon's top recommended level is at least this far under yours
 
+-- AtlasLoot's data, when that addon is installed
 local function atlasStore()
     local A = _G.AtlasLoot
     if not (A and A.ItemDB) then return nil end
@@ -1082,6 +1084,7 @@ local function weekday(hour)
     return (t.wday + 5) % 7 + 1
 end
 
+-- journal: note units sold and the price for one item on a weekday
 local function note(j, id, day, units, price)
     local r = j.items[id]
     if not r then
@@ -1188,6 +1191,7 @@ function M:JournalWeek(kind, id)
     return out
 end
 
+-- the weekday with the most sales in a week of numbers
 local function bestDay(week)
     local best, v, low, n = nil, nil, nil, 0
     for d = 1, 7 do
@@ -1537,6 +1541,7 @@ end
 
 local function plain(s) return ((s or ""):lower():gsub("^the ", ""):gsub("[^%a%d]", "")) end
 
+-- where a dungeon is, for the Farm list
 function M:DungeonSpot(name)
     local H = ns.Handy
     if not (H and H.Dungeons) then return nil end
@@ -1565,6 +1570,7 @@ function M:Sellers(id)
     if ft then ft.search:SetText(name); H.UI:RefreshFind() end
 end
 
+-- right-click menu of an item row: search, show in Market, link in chat
 function M:ItemMenu(anchor, id, r)
     if not (ns.Menu and id) then return end
     local items = { { text = self:ItemName(id) or ("item " .. id), header = true } }

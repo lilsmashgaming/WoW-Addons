@@ -149,6 +149,7 @@ local function simpleOptions(list)
     return o
 end
 
+-- an ON/OFF toggle button bound to a getter and setter
 local function mkSwitch(parent, get, set)
     local b = W.Button(parent, "", 56, function(self)
         set(not get())
@@ -164,6 +165,7 @@ local function mkSwitch(parent, get, set)
     return b
 end
 
+-- a labelled slider with its value shown beside it (a large grab area for touch and controller)
 local function mkSlider(parent, w, minV, maxV, step, get, set, fmt)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(w, 20)
@@ -216,6 +218,7 @@ end
 local function mkDrop(parent, w, options, get, set, colored)
     local function opts() return type(options) == "function" and options() or options end
     local b
+    -- open the choice menu, a page at a time when there are more choices than fit
     local function open(pageNo)
         local list = opts()
         local n = #list
@@ -282,6 +285,7 @@ end
 ---------------------------------------------------------------------
 Config.pages, Config.pageOrder, Config.index = {}, {}, {}
 
+-- a settings page: a scroll frame with its own scroll bar, so long pages scroll with the wheel
 local function newPage(self, key, title, sub)
     -- every page scrolls: the page frame is the scroll child, so rows can be anchored to it as before
     local sf = CreateFrame("ScrollFrame", nil, self.content)
@@ -304,6 +308,7 @@ local function newPage(self, key, title, sub)
     local function setScroll(v)
         sf:SetVerticalScroll(math.max(0, math.min(maxScroll(), v)))
     end
+    -- size and place the scroll bar thumb to match how far the page is scrolled
     function p:UpdateBar()
         local mx = maxScroll()
         if mx <= 0 then track:Hide(); return end
@@ -427,6 +432,7 @@ end
 local function rowDrop(self, page, label, desc, options, get, set, opts, colored)
     return addRow(self, page, label, desc, function(parent, w) return mkDrop(parent, math.min(w, 220), options, get, set, colored) end, opts)
 end
+-- a settings row with a single action button on the right
 local function rowButton(self, page, label, desc, btnText, fn, opts)
     local btn
     local r = addRow(self, page, label, desc, function(parent, w)
@@ -667,6 +673,7 @@ function Config:BuildWindows(page)
     end)
     page.scroll = scroll
 
+    -- show or hide one row in the tracker window being edited, then rebuild it
     local function setRow(id, on)
         local rows = cur().rows
         for i = #rows, 1, -1 do
@@ -677,6 +684,7 @@ function Config:BuildWindows(page)
         if w then w:Rebuild() end
         page:LayoutRows()
     end
+    -- move one row up (dir -1) or down (dir 1) in the tracker window being edited
     local function moveRow(id, dir)
         local rows = cur().rows
         for i, r in ipairs(rows) do
@@ -708,6 +716,7 @@ function Config:BuildWindows(page)
         rw.dn = W.Button(child, "v", 20, function() moveRow(id, 1) end)
         page.rowWidgets[id] = rw
     end
+    -- list the rows of the window being edited: the ones shown first in their order, then the rest
     function page:LayoutRows()
         local data = cur()
         local order, inWin = {}, {}
@@ -839,6 +848,7 @@ function Config:BuildLook(page)
         if ok == false then fs:SetFont(STANDARD_TEXT_FONT, size, flags) end
         if a.shadow then fs:SetShadowColor(0, 0, 0, 1); fs:SetShadowOffset(1, -1) else fs:SetShadowOffset(0, 0) end
     end
+    -- redraw the small appearance preview with the current font, colours and border
     function page:UpdatePreview()
         local M = ns.Media
         local d = ns.db.windows[1]
@@ -973,6 +983,7 @@ function Config:BuildSearch(page)
     end
 end
 
+-- settings search: find every option whose label, description or page matches all typed words
 function Config:Search(text)
     text = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
     local page = self.pages.search
@@ -1180,6 +1191,7 @@ function Config:Create()
             if modId then
                 b.dot = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.dot:SetPoint("RIGHT", b, "RIGHT", -8, 0)
             end
+            -- highlight this menu entry when its page is open; grey it out when its module is switched off
             function b:SetActive(on)
                 self.sel:SetShown(on); self.mark:SetShown(on)
                 self.text:SetTextColor(on and 1 or 0.85, on and 0.9 or 0.8, on and 0.6 or 0.6)
@@ -1253,7 +1265,7 @@ function Config:Open(tab, windowId)
     self.frame:Show()
     self:ShowTab(tab or self.last or "overview")
     pcall(function()
-        if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+        if SettingsPanel and SettingsPanel:IsShown() and ns.MayOpenGameUI(nil) then HideUIPanel(SettingsPanel) end
     end)
 end
 

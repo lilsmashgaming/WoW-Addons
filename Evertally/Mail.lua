@@ -19,6 +19,7 @@ local function myName() return (UnitName and UnitName("player")) or "?" end
 local function myRealm() return (GetRealmName and GetRealmName()) or "" end
 local function myFaction() return (UnitFactionGroup and UnitFactionGroup("player")) or "?" end
 
+-- the Mail module's saved settings, created on first use
 local function D()
     ns.db = ns.db or {}
     local d = ns.db.mail
@@ -314,13 +315,19 @@ StaticPopupDialogs.EVERTALLY_MAIL_NICK = {
 
 -- fill "To:" on the game's Send Mail tab
 function Mx.SendTo(name)
-    if _G.MailFrameTab2 and not (SendMailFrame and SendMailFrame:IsShown()) then pcall(MailFrameTab2.Click, MailFrameTab2) end
+    local onSend = SendMailFrame and SendMailFrame:IsShown()
+    if _G.MailFrameTab2 and not onSend and ns.MayOpenGameUI(nil) then pcall(MailFrameTab2.Click, MailFrameTab2)
+    elseif not onSend and ns.Print then ns:Print(name .. " is in the To: box. Switch to the Send Mail tab to finish the letter.") end
     local box = _G.SendMailNameEditBox
     if box then
         box:SetText(name)
         if box.SetCursorPosition then box:SetCursorPosition(#name) end
         local nextBox = _G.SendMailSubjectEditBox
-        if nextBox and nextBox.SetFocus then nextBox:SetFocus() end
+        -- with a controller, hand control back to the game's mail form (attach items, send); no keyboard focus then
+        local me = _G.EvertallyMail
+        local padNav = me and ns.Nav and ns.Nav.State and ns.Nav.State().target == me
+        if padNav then pcall(ns.Nav.Release, me)
+        elseif nextBox and nextBox.SetFocus then nextBox:SetFocus() end
     end
 end
 
@@ -372,6 +379,7 @@ function Mx.Stop(why)
     if r.gold > 0 or r.items > 0 then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120, "Master") end
 end
 
+-- one step of a mail run: send the next letter and wait for the game to confirm before the next
 function Mx.Step()
     local r = Mx.run
     if not r then return end
@@ -440,7 +448,7 @@ local F
 local function setTab(id)
     F.tab = id
     for k, b in pairs(F.tabs) do if b.SetActive then b:SetActive(k == id) end end
-    F.send:SetShown(id == "send"); F.coll:SetShown(id == "collect"); F.boxes:SetShown(id == "boxes")
+    F.send:SetShown(id == "send"); F.coll:SetShown(id == "collect"); F.boxes:SetShown(id == "boxes"); F.att:SetShown(id == "attach")
     Mx.Refresh()
 end
 
@@ -449,7 +457,7 @@ function Mx.Status(t) if F and F.status then F.status:SetText(t or "") end end
 function Mx.Create()
     if F then return F end
     F = CreateFrame("Frame", "EvertallyMail", UIParent)
-    F:SetSize(270, 440)
+    F:SetSize(300, 470)
     F:SetFrameStrata("MEDIUM")
     F:EnableMouse(true)
     if Art and Art.Panel then Art.Panel(F, { divider = 30 }) end
@@ -473,7 +481,7 @@ function Mx.Create()
     -- tabs
     F.tabs = {}
     local x = 10
-    for _, tb in ipairs({ { "send", "Send to", 80 }, { "collect", "Collect", 74 }, { "boxes", "Mailboxes", 86 } }) do
+    for _, tb in ipairs({ { "send", "Send to", 66 }, { "attach", "Attach", 62 }, { "collect", "Collect", 66 }, { "boxes", "Mailboxes", 80 } }) do
         local b = W.Button(F, tb[2], tb[3], function() setTab(tb[1]) end)
         b:SetPoint("TOPLEFT", F, "TOPLEFT", x, -34)
         x = x + tb[3] + 4
@@ -575,9 +583,150 @@ function Mx.Create()
     b.text:SetPoint("TOPLEFT", b, "TOPLEFT", 16, -6); b.text:SetWidth(240); b.text:SetJustifyH("LEFT")
     if b.text.SetSpacing then b.text:SetSpacing(3) end
 
+    -- Attach: your bags as a list; A (or a click) puts the item in the letter, like right-clicking it with a mouse
+    local a = CreateFrame("Frame", nil, F)
+    a:SetPoint("TOPLEFT", F, "TOPLEFT", 0, -62); a:SetPoint("BOTTOMRIGHT", F, "BOTTOMRIGHT", 0, 0)
+    F.att = a
+    a.offset = 0
+    local qx = 12
+    a.quick = {}
+    for _, q in ipairs({ { "cloth", "Cloth" }, { "herb", "Herbs" }, { "ore", "Ore" }, { "leather", "Leather" }, { "ench", "Dust" } }) do
+        local b = W.Button(a, q[2], 52, function() Mx.AttachKind(q[1]) end)
+        b:SetPoint("TOPLEFT", a, "TOPLEFT", qx, -2)
+        if b.SetTip then b:SetTip("Attach all " .. q[2]:lower(), "Puts every stack of " .. q[2]:lower() .. " from your bags into the letter, until its 12 slots are full.") end
+        qx = qx + 55
+        a.quick[#a.quick + 1] = b
+    end
+    a.slots = a:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    a.slots:SetPoint("TOPLEFT", a, "TOPLEFT", 14, -32); a.slots:SetTextColor(0.6, 0.6, 0.65)
+    a.rows = {}
+    local AROWS = 15
+    for i = 1, AROWS do
+        local r = CreateFrame("Button", nil, a)
+        r:SetSize(276, 21)
+        r:SetPoint("TOPLEFT", a, "TOPLEFT", 12, -48 - (i - 1) * 21)
+        r.hl = r:CreateTexture(nil, "BACKGROUND"); r.hl:SetAllPoints(r); r.hl:SetColorTexture(1, 1, 1, 0)
+        r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(18, 18); r.icon:SetPoint("LEFT", r, "LEFT", 2, 0)
+        r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0); r.name:SetWidth(200); r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
+        r.n = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.n:SetPoint("RIGHT", r, "RIGHT", -4, 0); r.n:SetTextColor(0.7, 0.7, 0.75)
+        r:SetScript("OnEnter", function(self)
+            self.hl:SetColorTexture(1, 1, 1, 0.08)
+            if self.e and GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                pcall(GameTooltip.SetBagItem, GameTooltip, self.e.bag, self.e.slot)
+                GameTooltip:Show()
+            end
+        end)
+        r:SetScript("OnLeave", function(self) self.hl:SetColorTexture(1, 1, 1, 0); if GameTooltip then GameTooltip:Hide() end end)
+        r:SetScript("OnClick", function(self) if self.e then Mx.Attach(self.e.bag, self.e.slot) end end)
+        a.rows[i] = r
+    end
+    a.prev = W.Button(a, "< Prev", 70, function() a.offset = math.max(0, a.offset - AROWS); Mx.Refresh() end)
+    a.prev:SetPoint("BOTTOMLEFT", a, "BOTTOMLEFT", 12, 10)
+    a.next = W.Button(a, "Next >", 70, function() a.offset = a.offset + AROWS; Mx.Refresh() end)
+    a.next:SetPoint("BOTTOMRIGHT", a, "BOTTOMRIGHT", -12, 10)
+    a.page = a:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    a.page:SetPoint("BOTTOM", a, "BOTTOM", 0, 16); a.page:SetTextColor(0.6, 0.6, 0.65)
+    a:EnableMouseWheel(true)
+    a:SetScript("OnMouseWheel", function(_, d) a.offset = math.max(0, a.offset - d * 3); Mx.Refresh() end)
+    a.per = AROWS
+
     setTab("send")
     F:Hide()
     return F
+end
+
+---------------------------------------------------------------------
+-- attaching from your bags (pick up the item, drop it in a free letter slot: the same as right-clicking it)
+---------------------------------------------------------------------
+local MAXSEND = 12
+local function slotsUsed()
+    local n = 0
+    for i = 1, (_G.ATTACHMENTS_MAX_SEND or MAXSEND) do
+        local ok, name = pcall(GetSendMailItem, i)
+        if ok and name then n = n + 1 end
+    end
+    return n
+end
+local function freeSlot()
+    for i = 1, (_G.ATTACHMENTS_MAX_SEND or MAXSEND) do
+        local ok, name = pcall(GetSendMailItem, i)
+        if ok and not name then return i end
+    end
+end
+
+-- kind of trade good, from the item's class: cloth, herb, ore (metal and stone), leather, ench (enchanting)
+local SUB = { [5] = "cloth", [9] = "herb", [7] = "ore", [6] = "leather", [12] = "ench" }
+local function kindOf(id)
+    local ok, _, _, _, _, _, classID, subID = pcall(C_Item.GetItemInfoInstant, id)
+    if ok and classID == 7 then return SUB[subID] end
+end
+
+-- what in the bags can be mailed: not soulbound, not quest items
+function Mx.BagItems()
+    local out = {}
+    local C = _G.C_Container
+    if not C then return out end
+    for bag = 0, (_G.NUM_TOTAL_EQUIPPED_BAG_SLOTS or _G.NUM_BAG_SLOTS or 4) do
+        local okN, n = pcall(C.GetContainerNumSlots, bag)
+        for slot = 1, (okN and tonumber(n)) or 0 do
+            local ok, info = pcall(C.GetContainerItemInfo, bag, slot)
+            if ok and type(info) == "table" and plain(info.itemID) and not plain(info.isBound) then
+                local okI, name, _, quality = pcall(C_Item.GetItemInfo, info.itemID)
+                local okQ, isQuest = pcall(C_Container.GetContainerItemQuestInfo, bag, slot)
+                local quest = okQ and type(isQuest) == "table" and (isQuest.isQuestItem or isQuest.questID)
+                if not quest then
+                    out[#out + 1] = { bag = bag, slot = slot, id = info.itemID, n = plain(info.stackCount) or 1, icon = plain(info.iconFileID),
+                        name = (okI and plain(name)) or ("item " .. info.itemID), q = okI and plain(quality) or 1, kind = kindOf(info.itemID) }
+                end
+            end
+        end
+    end
+    table.sort(out, function(x, y) if x.name ~= y.name then return x.name < y.name end return x.n > y.n end)
+    return out
+end
+
+-- put one bag item into the next free attachment slot of the letter being written
+function Mx.Attach(bag, slot, quiet)
+    if InCombatLockdown and InCombatLockdown() then return false end
+    if not (MailFrame and MailFrame:IsShown()) then return false end
+    local i = freeSlot()
+    if not i then if not quiet then Mx.Status("The letter is full (12 items).") ; ns:Print("The letter is full: 12 items is the most one letter can carry.") end return false end
+    if CursorHasItem and CursorHasItem() then ClearCursor() end
+    local C = _G.C_Container
+    pcall(C.PickupContainerItem, bag, slot)
+    if not (CursorHasItem and CursorHasItem()) then return false end
+    pcall(ClickSendMailItemButton, i)
+    if CursorHasItem and CursorHasItem() then ClearCursor()   -- it did not go in: put it back
+        if not quiet then ns:Print("That could not be attached. Open the Send Mail tab and try again.") end
+        return false
+    end
+    if C_Timer then C_Timer.After(0.2, function() Mx.Refresh() end) end
+    return true
+end
+
+-- every stack of one kind, a little apart so the game keeps up
+function Mx.AttachKind(kind)
+    local list = {}
+    for _, e in ipairs(Mx.BagItems()) do if e.kind == kind then list[#list + 1] = e end end
+    if #list == 0 then ns:Print("Nothing of that kind in your bags.") return end
+    local i, done = 0, 0
+    -- attach the next item of a quick-attach list, one per frame so the game keeps up
+    local function step()
+        i = i + 1
+        local e = list[i]
+        if not e or not freeSlot() then
+            ns:Print(("Attached %d stack%s.%s"):format(done, done == 1 and "" or "s", (e and not freeSlot()) and " The letter is full." or ""))
+            Mx.Refresh()
+            return
+        end
+        if Mx.Attach(e.bag, e.slot, true) then done = done + 1 end
+        C_Timer.After(0.25, step)
+    end
+    step()
 end
 
 function Mx.Refresh()
@@ -604,6 +753,27 @@ function Mx.Refresh()
             end
         end
         if #list == 0 then s.rows[1]:Show(); s.rows[1].e = nil; s.rows[1].name:SetText("|cff8a8a95Nobody to show yet.|r"); s.rows[1].sub:SetText("") end
+    elseif F.tab == "attach" then
+        local a = F.att
+        local list = Mx.BagItems()
+        local used = slotsUsed()
+        local onSend = SendMailFrame and SendMailFrame:IsShown()
+        a.slots:SetText(("%d of 12 slots used%s"):format(used, onSend and "" or "   |cffe8c050(open the Send Mail tab)|r"))
+        if a.offset >= #list then a.offset = math.max(0, #list - a.per) end
+        for i, r in ipairs(a.rows) do
+            local e = list[i + a.offset]
+            r.e = e
+            if e then
+                r:Show()
+                r.icon:SetTexture(e.icon)
+                local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[e.q or 1]
+                r.name:SetText((c and c.hex or "|cffffffff") .. e.name .. "|r")
+                r.n:SetText(e.n > 1 and ("x" .. e.n) or "")
+            else r:Hide() end
+        end
+        local pages = math.max(1, math.ceil(#list / a.per))
+        a.page:SetText(#list == 0 and "Nothing in your bags can be mailed." or ("page %d of %d"):format(math.floor(a.offset / a.per) + 1, pages))
+        a.prev:SetShown(a.offset > 0); a.next:SetShown(a.offset + a.per < #list)
     elseif F.tab == "boxes" then
         local d = D()
         local L = {}
@@ -634,7 +804,9 @@ end
 function Mx.Slash(arg)
     local d = D()
     arg = (arg or ""):lower()
-    if arg == "off" then d.off = true; if F then F:Hide() end; ns:Print("Mail panel off. /et mail on brings it back.")
+    if arg == "pad off" then d.padOff = true; ns:Print("The mail panel stays hidden while you play with a controller. /et mail pad on brings it back.")
+    elseif arg == "pad on" then d.padOff = nil; ns:Print("The mail panel shows with a controller too.")
+    elseif arg == "off" then d.off = true; if F then F:Hide() end; ns:Print("Mail panel off. /et mail on brings it back.")
     elseif arg == "on" then d.off = nil; ns:Print("Mail panel on. It opens with the mailbox.")
     elseif MailFrame and MailFrame:IsShown() then
         local f = Mx.Create()
@@ -646,7 +818,7 @@ end
 -- events
 ---------------------------------------------------------------------
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_LOGIN", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE", "BN_FRIEND_INFO_CHANGED", "BN_FRIEND_ACCOUNT_ONLINE", "PLAYER_LEVEL_UP", "CHAT_MSG_SYSTEM" }) do
+for _, e in ipairs({ "PLAYER_LOGIN", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE", "BN_FRIEND_INFO_CHANGED", "BN_FRIEND_ACCOUNT_ONLINE", "PLAYER_LEVEL_UP", "CHAT_MSG_SYSTEM", "BAG_UPDATE_DELAYED", "MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, e, msg)
@@ -662,6 +834,7 @@ ev:SetScript("OnEvent", function(_, e, msg)
         if _G.C_Mail and C_Mail.SendMail then pcall(hooksecurefunc, C_Mail, "SendMail", function(to) noteRecent(to) end) end
     elseif e == "MAIL_SHOW" then
         if ns.db and ns.db.mail and ns.db.mail.off then return end
+        if ns.db and ns.db.mail and ns.db.mail.padOff and ns.PadBarActive and ns.PadBarActive() then return end
         pcall(Mx.NoteMe); pcall(Mx.NoteBN)
         if GuildRoster then pcall(GuildRoster) elseif C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
         local f = Mx.Create()
@@ -671,6 +844,9 @@ ev:SetScript("OnEvent", function(_, e, msg)
         end
         if f.userClosed then return end
         f:ClearAllPoints()
+        -- beside the mail window, not inside it: a frame of Evertally's inside the game's mail window ends up in the
+        -- controller layout the game builds for it, and closing the mailbox then gets the controller bar blocked
+        if f:GetParent() ~= UIParent then f:SetParent(UIParent); f:SetFrameStrata("MEDIUM") end
         if MailFrame then f:SetPoint("TOPLEFT", MailFrame, "TOPRIGHT", 2, 0) else f:SetPoint("CENTER") end
         f:Show()
         Mx.Refresh()
@@ -682,6 +858,8 @@ ev:SetScript("OnEvent", function(_, e, msg)
         Mx.Refresh()
     elseif e == "PLAYER_LEVEL_UP" then
         pcall(Mx.NoteMe)
+    elseif e == "BAG_UPDATE_DELAYED" or e == "MAIL_SEND_INFO_UPDATE" or e == "MAIL_SEND_SUCCESS" then
+        if F and F:IsShown() and F.tab == "attach" then Mx.Refresh() end
     else
         pcall(Mx.NoteBN)
     end

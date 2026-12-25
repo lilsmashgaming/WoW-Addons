@@ -59,6 +59,7 @@ local function worth(list)
     return total, priced
 end
 
+-- every character on this account and faction, with gold, worth of their items, professions and when last played
 function C:List()
     local out = {}
     local d = A and A.db

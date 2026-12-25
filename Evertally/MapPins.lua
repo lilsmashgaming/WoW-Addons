@@ -21,6 +21,7 @@ function P:Add(key, fn)
     self.sources[key] = fn
 end
 
+-- one map pin (made once, reused)
 local function pin(i)
     local p = pins[i]
     if p then return p end

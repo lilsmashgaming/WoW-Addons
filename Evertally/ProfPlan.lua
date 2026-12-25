@@ -12,6 +12,7 @@ local PROF_ID = { ["First Aid"] = 1, Blacksmithing = 2, Leatherworking = 3, Alch
 
 -- prof id -> list of { spell, out, learn, yellow, grey, reag, counts, made }, built once a session
 local cache
+-- recipes of a profession from AtlasLoot (cached)
 local function recipes(profId)
     if cache then return cache[profId] end
     local P = _G.AtlasLoot and _G.AtlasLoot.Data and _G.AtlasLoot.Data.Profession

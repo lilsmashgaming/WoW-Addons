@@ -23,6 +23,7 @@ local function unesc(s)
     return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
 end
 
+-- all your waymarks as one text string to copy to a friend
 function M:Export()
     local parts = {}
     self:Each(function(n, layer)
@@ -217,6 +218,7 @@ function UI:Edit(note, layer, spot)
     f.title:SetFocus()
 end
 
+-- save the note being edited (title, text, category, icon)
 function UI:SaveEdit()
     local f = self.edit
     local title, text = f.title:GetText() or "", f.text:GetText() or ""
@@ -304,7 +306,6 @@ end
 ---------------------------------------------------------------------
 local TABS = { { "notes", "My notes" }, { "find", "Find" } }
 local ROW_H = 44
-local DARK = { 0.03, 0.03, 0.05 }
 
 local NOTE_SORTS = { { "map", "Sort: By map" }, { "near", "Sort: Nearest" }, { "name", "Sort: A to Z" } }
 local TIER_COL = { [1] = "ffb87333", [2] = "ffc0c0c8", [3] = "ffffd24a", [4] = "ffa8e6ff", [5] = "ffff9a3c", [6] = "ffff9a3c" }
@@ -366,6 +367,7 @@ local function distText(d)
     return "|cff6a6a74elsewhere|r"
 end
 
+-- the list of notes for the My notes tab, grouped by map with the current map first
 local function noteItems(self)
     local items = {}
     local curMap
@@ -391,13 +393,6 @@ local function noteItems(self)
     end)
     for i, it in ipairs(items) do it.idx = i end
     return items
-end
-
-local function sectionLabel(parent, text, x, y)
-    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-    fs:SetText(text)
-    return fs
 end
 
 function UI:Create()
@@ -534,6 +529,7 @@ local function myClass()
     return c and (c:sub(1, 1) .. c:sub(2):lower())
 end
 
+-- categories for the Find tab's side list, with counts; class trainers only for your own class
 local function sideItems(counts)
     local out, mine = {}, myClass()
     for _, node in ipairs(M.TREE) do
@@ -561,6 +557,7 @@ local function sideItems(counts)
     return out
 end
 
+-- draw one entry of the Find tab's side list
 local function renderSide(row, item)
     local sel = item.key and item.key == M.db.findCat
     row.hl:SetColorTexture(1, 1, 1, sel and 0.11 or 0)
@@ -582,6 +579,7 @@ local function renderSide(row, item)
     row.right:SetText(item.count and ("|cff77777f" .. item.count .. "|r") or "")
 end
 
+-- create the parts of a Find result row (made once per row)
 local function buildRow(row)
     if row.fx then return row end
     local x = {}
@@ -615,6 +613,7 @@ local function buildRow(row)
     return row
 end
 
+-- draw one Find result: a header, or a trainer/vendor with where and how far
 local function renderResult(row, r)
     buildRow(row)
     local x = row.fx
@@ -638,7 +637,12 @@ local function renderResult(row, r)
     if rgb then x.stripe:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.9) end
     x.ico:SetText(icon(iconName(r), r.class and "crown" or "pin", 26))
     local sub = r.sub or ""
-    if r.tier and r.tier > 0 then sub = "|c" .. (TIER_COL[r.tier] or "ffffd24a") .. sub .. "|r" end
+    if r.tier and r.tier > 0 then
+        sub = "|c" .. (TIER_COL[r.tier] or "ffffd24a") .. sub .. "|r"
+        -- a profession trainer: the skill range its rank teaches, e.g. "Expert 125-225 (level 20)"
+        local range = r.prof and M.RankRange(r.tier, r.prof)
+        if range then sub = sub .. "  |cff9a9aa5" .. range .. "|r" end
+    end
     local name = r.name
     if r.itemName then sub = sub .. (r.more and ("  |cff9a9aa5+" .. r.more .. " more vendors|r") or "") end
     if r.dungeon and UnitLevel then                       -- colour by how the level range compares with you
@@ -662,6 +666,7 @@ local function saveNote(r, layer)
     ns:Print("Saved a note for " .. r.name .. ".")
 end
 
+-- click on a Find result: open or close a header, or pin, map or route to the place
 function UI:ClickResult(r, button, row)
     if r.header then
         self.open[r.key] = not r.open
@@ -678,11 +683,22 @@ function UI:ClickResult(r, button, row)
     end
 end
 
+-- tooltip for a Find result
 local function tipResult(r, row)
     if r.header then return end
     W.ShowTip(row, function(tt)
         if r.itemName then tt:AddLine(r.itemName, 0.5, 0.82, 1); tt:AddLine("Sold by " .. r.name, 1, 0.82, 0) else tt:AddLine(r.name, 1, 0.82, 0) end
         if r.sub ~= "" then tt:AddLine(r.sub, 0.9, 0.9, 0.9) end
+        -- profession trainer: what its rank teaches, and whether it can teach your next rank
+        if r.prof and r.tier and r.tier > 0 then
+            local range = M.RankRange(r.tier, r.prof)
+            if range then tt:AddLine("Teaches up to " .. range, 0.75, 0.75, 0.8) end
+            local line, nextI = M.NextRank(r.prof)
+            if line then
+                tt:AddLine(line, 0.9, 0.9, 0.9, true)
+                if nextI and r.tier < nextI then tt:AddLine(("This trainer cannot teach %s: look for a higher rank."):format(M.RANKS[nextI].name), 1, 0.45, 0.35, true) end
+            end
+        end
         tt:AddLine((Z:ZoneName(r.area) or "?") .. ("  %.1f, %.1f"):format(r.x, r.y), 0.7, 0.7, 0.75)
         local dt = M.FormatDist(r.dist)
         if dt then tt:AddLine(dt .. " away (straight line)", 1, 0.82, 0.29) end
@@ -813,7 +829,10 @@ function UI:RefreshFind(keep)
         or "Nothing matches. Clear the search or switch the faction filter.")
     local where = info.here and ("You are in " .. info.here .. ".") or "Your zone could not be read."
     local legend = key == "dungeon" and "  Green: your level. Grey: below. Orange: above." or ""
-    ft.hint:SetText((isItem and note) or ("%d found.  %s%s"):format(info.total, where, legend))
+    -- a profession's trainers: say where you stand and what rank to train next
+    local prof = key:match("^prof:(.+)$")
+    local status = prof and M.NextRank(prof)
+    ft.hint:SetText((isItem and note) or status or ("%d found.  %s%s"):format(info.total, where, legend))
     if self.foot then self.foot:SetText("Click a result for a waypoint. Right-click to save it as a note. Distances are straight-line.") end
 end
 

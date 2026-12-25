@@ -33,6 +33,7 @@ local function pendingReload()
     return false
 end
 
+-- the Diagnostics page: save a report for Claude, switch parts off to find a cause, run single checks
 function D:Page()
     local box, saveBtn, saveInfo, reloadBtn, note
     local edit, scroll, status
@@ -48,6 +49,7 @@ function D:Page()
         return c
     end
 
+    -- show when a report was last saved and whether a reload is needed
     local function paint()
         local p = ns.db and ns.db.diag
         if saveInfo then
@@ -61,6 +63,7 @@ function D:Page()
         for _, cb in ipairs(checks) do if cb.Refresh then cb:Refresh() end end
     end
 
+    -- show report lines in the text box, selected for copying
     local function show(lines)
         edit:SetText(table.concat(lines, "\n"))
         local rows = 2

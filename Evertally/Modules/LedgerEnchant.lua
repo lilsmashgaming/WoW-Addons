@@ -90,6 +90,7 @@ end
 
 -- does this character know Disenchant (that is, has Enchanting)? Checked once and again when skills change.
 local canDE
+-- whether this character can disenchant
 local function knowsDisenchant()
     local id = 13262
     local okA, a = pcall(function() return _G.IsPlayerSpell and IsPlayerSpell(id) end)

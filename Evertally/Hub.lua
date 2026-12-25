@@ -108,6 +108,7 @@ function Hub:AddPage(spec)
     self.order[#self.order + 1] = spec.id
 end
 
+-- a hub page frame with a title, subtitle and help text, built on first show
 local function pageFrame(self, spec)
     local p = CreateFrame("Frame", nil, self.area)
     p:SetAllPoints(self.area)
@@ -370,6 +371,7 @@ function Hub:IsOn(id) return self.frame and self.frame:IsShown() and self.curren
 -- Home: a dashboard of cards
 ---------------------------------------------------------------------
 
+-- one card on the Home page that opens a page when clicked
 local function homeCard(body, col, row, title, icon, page, tipText)
     local c = Hub.Card(body, 386, 120)
     c:SetPoint("TOPLEFT", body, "TOPLEFT", 4 + col * 396, -96 - row * 128)
@@ -387,6 +389,7 @@ local function homeCard(body, col, row, title, icon, page, tipText)
     return c
 end
 
+-- build the Home page cards
 local function buildHome(body)
     local H = {}
     body.cards = H
@@ -407,6 +410,7 @@ local function buildHome(body)
     H.stats = homeCard(body, 1, 2, "Learned so far", "log", "auction", "Opens Ledger, where its prices and sales are kept.")
 end
 
+-- fill the Home page cards with current numbers (XP/hr, gold, zone, fishing...)
 local function refreshHome(body)
     local H = body.cards
     if not H then return end
@@ -515,6 +519,7 @@ function Hub.RefreshLive(id, live)
     end
 end
 
+-- a page for a module: its switch, description and settings
 local function buildModule(id)
     return function(body)
         local m = ns.modules[id]
@@ -590,6 +595,7 @@ local function solid(parent, layer, r, g, b, a)
     return t
 end
 
+-- a small picture of the compact tracker, for the look chooser
 local function mockCompact(m, unit)
     local strip = CreateFrame("Frame", nil, m)
     strip:SetSize(150, 22); strip:SetPoint("CENTER", m, "CENTER", 0, 4)
@@ -601,6 +607,7 @@ local function mockCompact(m, unit)
     local gf = solid(strip, "OVERLAY", ACCENT[1], ACCENT[2], ACCENT[3], 1); gf:SetSize(34, 5); gf:SetPoint("LEFT", gb, "LEFT", 0, 0)
 end
 
+-- a small picture of the full tracker window, for the look chooser
 local function mockFull(m, unit)
     local w = CreateFrame("Frame", nil, m)
     w:SetSize(104, 58); w:SetPoint("CENTER", m, "CENTER", 0, 0)
@@ -614,6 +621,7 @@ local function mockFull(m, unit)
     end
 end
 
+-- a small picture of the minimap button, for the look chooser
 local function mockMinimap(m)
     local c = CreateFrame("Frame", nil, m)
     c:SetSize(52, 52); c:SetPoint("CENTER", m, "CENTER", 0, 0)

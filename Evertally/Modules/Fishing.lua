@@ -226,6 +226,13 @@ function M:OnLoot()
         -- no such call: count loot that opens soon after a cast
         fishing = self.castAt and GetTime and (GetTime() - self.castAt) < 40 or false
     end
+    -- while the tracker window is open, what comes out of a box you open (trunks, crates) counts too, however long after
+    if not fishing and self.TrackerShown and self:TrackerShown() and _G.GetLootSourceInfo then
+        for i = 1, ((GetNumLootItems and GetNumLootItems()) or 0) do
+            local ok, guid = pcall(GetLootSourceInfo, i)
+            if ok and type(guid) == "string" and safe(guid) and guid:find("^Item%-") then fishing = true; break end
+        end
+    end
     if not fishing then return end
     local nowT = GetTime and GetTime() or 0
     if self.lootAt and nowT - self.lootAt < 0.6 then return end      -- the window can announce itself twice
@@ -266,6 +273,7 @@ function M:OnLoot()
     if self.OnChanged then self:OnChanged() end
 end
 
+-- save one caught fish or item: count, value, zone and the best catch
 function M:Record(g, zone)
     local f = self:Data()
     local value, via = self:ValueOf(g.id, g.n, g.link)
@@ -312,12 +320,13 @@ function M:Record(g, zone)
     end
 end
 
+-- note medals reached by the total number of catches (shown quietly, no pop-up)
 function M:CheckMedals(before)
     local f = self:Data()
     for _, m in ipairs(self.MILESTONES) do
         if before < m[1] and f.total.catches >= m[1] and not f.medals[m[1]] then
             f.medals[m[1]] = nowT0()
-            if self.db.cheer then say(("|cffffd24aMedal earned: %s|r  (%d fish caught)"):format(m[2], m[1])) end
+            -- (no chat line for medals any more; the Records tab still shows them)
             if self.trip then self.trip.medal = m[2] end          -- shown quietly in the Fishing Hole tracker, no pop-up
         end
     end
@@ -340,6 +349,7 @@ function M:GameCaught()
     return self.gc
 end
 
+-- title for the number of fish caught so far, and the next one
 function M:Title()
     local f = self:Data()
     local c = f and f.total.catches or 0
@@ -439,8 +449,10 @@ end
 -- a short, quiet step list: each step equips one saved item. Steps run a moment apart so the game can finish each swap.
 local function trail(msg) if ns.Trail then ns.Trail(msg) end end
 
+-- run equip steps one after another, each waiting until the game has done the last
 local function runSteps(steps, done)
     local i = 0
+    -- run the next step
     local function nextStep()
         i = i + 1
         local s = steps[i]
@@ -458,6 +470,7 @@ local function runSteps(steps, done)
     nextStep()
 end
 
+-- put on one item from your bags into a slot
 function M:Equip(id, slot, bags)
     if InCombatLockdown and InCombatLockdown() then trail("equip refused (combat) item " .. tostring(id)); return false end
     trail("equip item " .. tostring(id) .. " slot " .. tostring(slot))
@@ -623,11 +636,6 @@ function M:PoleId()
     return self:ChosenPole() or self:Wearing() or self:FindPoleInBags()
 end
 
-local function poleRef(id)
-    local nm = itemName(id)
-    return nm or ("item:" .. tostring(id))
-end
-
 function M:IsFishing()
     if not UnitChannelInfo then return false end
     local ok, name, _, _, _, _, _, _, _, spellID = pcall(UnitChannelInfo, "player")
@@ -660,7 +668,12 @@ function M:Arm()
     end
     self:CheckPole()
     self:UpdateKeys()
-    pcall(self.SyncMacro, self)
+    -- the macro only needs checking when the button text changed, or now and then in case something else edited it
+    local t = GetTime and GetTime() or 0
+    if text ~= self.syncedText or t - (self.syncAt or 0) > 10 then
+        self.syncedText, self.syncAt = text, t
+        pcall(self.SyncMacro, self)
+    end
 end
 
 -- the tracker lives as long as the pole is in your hand: once it has been worn and then comes off, the tracker closes
@@ -697,7 +710,7 @@ function M:UpdateKeys()
     self.keyState = want
     trail("fishing keys: " .. tostring(want) .. (self.db.softHook and " (soft-target setting)" or ""))
     -- experimental: soft-target interact is what lets one button hook a bobber on a controller; borrow it while fishing, then give it back
-    if want and self.db.softHook and GetCVar and SetCVar then
+    if want and self.db.softHook and GetCVar and SetCVar and not (ns.PadBarActive and ns.PadBarActive()) then
         if self.softPrev == nil then self.softPrev = GetCVar("SoftTargetInteract") or false; pcall(SetCVar, "SoftTargetInteract", "3") end
     elseif self.softPrev ~= nil then
         if self.softPrev then pcall(SetCVar, "SoftTargetInteract", self.softPrev) end
@@ -733,6 +746,7 @@ tickF:SetScript("OnUpdate", function(_, dt)
     if M.enabled then pcall(M.Arm, M) end
 end)
 
+-- the fishing button was clicked: put the pole on if needed, then cast or hook
 function M:MacroClick()
     if not self.enabled then return end
     local now = GetTime and GetTime() or 0
@@ -932,6 +946,7 @@ function M:ZoneRate(zr)
     return floor((zr.copper or 0) / secs * 3600), est, secs
 end
 
+-- whether this character has Cooking (asked at most once a minute)
 function M:HasCooking()
     if self.cookChecked and GetTime and GetTime() - self.cookChecked < 60 then return self.cook end
     self.cookChecked = GetTime and GetTime() or 0
@@ -975,6 +990,7 @@ function M:SellTip(id, name)
     return tipText
 end
 
+-- your fishing skill, read from whichever skill API this client has
 function M:Skill()
     -- 1. the old skill list
     if GetNumSkillLines and GetSkillLineInfo then

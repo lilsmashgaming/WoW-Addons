@@ -147,6 +147,7 @@ function M:MergeStrays()
     local d = self.db
     if self.mergedStrays or not d then return end
     self.mergedStrays = true
+    -- fold price books from older saves (realm-faction keys) into the faction key
     local function fold(tbl, merge)
         if type(tbl) ~= "table" then return end
         local keys = {}
@@ -200,15 +201,35 @@ function M:MergeStrays()
     d.lastRealm = nil
 end
 
+-- this faction's price book (create it when asked)
 function M:Prices(create)
     local d = self.db
     if not d then return nil end
     if not self.mergedStrays then self:MergeStrays() end
+    if not self.fixedTypical then self:FixTypical() end
     if create then
         d.prices = d.prices or {}
         d.prices[self:Key()] = d.prices[self:Key()] or { items = {}, time = 0, count = 0 }
     end
     return d.prices and d.prices[self:Key()]
+end
+
+-- one-time repair: a "typical" price far above the lowest, for an item sold in stacks, is a whole stack read as one item.
+-- Drop it so the lowest is used until the next scan saves a correct one.
+function M:FixTypical()
+    self.fixedTypical = true
+    local d = self.db
+    if not (d and d.prices) or d.typicalFix == 1 then return end
+    local n = 0
+    for _, book in pairs(d.prices) do
+        for _, e in pairs(type(book) == "table" and book.items or {}) do
+            if type(e) == "table" and e[1] and e[2] and e[1] > 0 and e[2] >= e[1] * 3 and (e[3] or 0) > (e[4] or 0) then
+                e[2] = e[1]; n = n + 1
+            end
+        end
+    end
+    d.typicalFix = 1
+    d.typicalFixed = n
 end
 
 local function ago(t)
@@ -237,6 +258,7 @@ local function gap(p)
     return BROWSE_GAP
 end
 
+-- whether a full scan can start now, and why not if it cannot
 function M:CanScan()
     local C = _G.C_AuctionHouse
     if not self.isOpen then return false, "Open the auction house first." end
@@ -280,6 +302,7 @@ function M:StartScan()
     self:StartBrowse()
 end
 
+-- scan by browsing pages, used when the full list is not available yet
 function M:StartBrowse()
     local sc = self.scan
     local C = _G.C_AuctionHouse
@@ -346,6 +369,8 @@ function M:ScanDone()
     self:ScanSound()
     self:PaintProgress()
     if self.HotAlert and C_Timer and C_Timer.After then C_Timer.After(2, function() pcall(self.HotAlert, self) end) end
+    -- the game's full list leaves out many stackable goods (herbs, cloth, wood): check what you carry with live searches
+    if C_Timer and C_Timer.After then C_Timer.After(3, function() pcall(self.VerifyBags, self) end) end
     if C_Timer and C_Timer.After then C_Timer.After(5, function() self:PaintProgress(); if self.PaintPanel then self:PaintPanel() end end) end
 end
 
@@ -359,6 +384,7 @@ end
 
 -- the progress bar in the Ledger strip, and a small bar at the top of the screen when the Ledger is not open
 local function fmtInt(n) return (F and F.Int and F.Int(n)) or tostring(n) end
+-- text for the scan button and progress line while a scan runs
 function M:ProgressInfo()
     local sc = self.scan
     if sc then
@@ -605,11 +631,13 @@ local function itemMode(list)
     if sTotal < sUnit * 0.6 then return "total" end
     -- "the price of ONE item" makes the cheapest whole stack the item's price, which is many times too high when wrong
     -- (an item showed 1g 2s while it sold for 2s). Only on clear evidence: 3+ stack sizes seen 3+ times and a much tighter fit.
-    if strong >= 3 and sUnit < sTotal * 0.3 then return "unit" end
+    -- never "unit" per item: this client gives the whole stack's buyout, and the per-item guess turned stack prices into
+    -- item prices for ~50 common materials (Silk Cloth saved at 35s each while it sold for 1s 91c)
     return nil
 end
 M.ItemMode = itemMode
 
+-- decide for the whole scan whether listings give a stack price or one item's price
 local function detectUnit(byItem)
     local votesUnit, votesTotal = 0, 0
     for _, list in pairs(byItem) do
@@ -651,6 +679,7 @@ local function summarize(list, mode)
     return floor(rows[1][1] + 0.5), floor(mid + 0.5), qty, #rows
 end
 
+-- turn the full list into prices: lowest and typical per item, keep items not listed, save history
 function M:Finish()
     local sc = self.scan
     local p = self:Prices(true)
@@ -694,11 +723,72 @@ function M:Finish()
     self:PaintButton()
 end
 
-
 ---------------------------------------------------------------------
 -- Live prices: when YOU look at an item in the game's own Buy or Sell tab, the game hands over the current list for it.
 -- Evertally only reads what arrives (it never sends a search), and keeps it as a fresh price for that item.
 ---------------------------------------------------------------------
+
+-- After a scan, ask the auction house about each item in your bags, one at a time (the same search the Sell tab uses).
+-- The answers come back through OnLive, which keeps the live lowest price, so wrong scan prices get corrected.
+function M:VerifyBags()
+    if not self.isOpen or self.scan or self.verify then return end
+    local C = _G.C_AuctionHouse
+    if not (C and C.SendSearchQuery and C.MakeItemKey) then return end
+    local ok, rec = pcall(self.Inv, self, true)
+    if not (ok and rec and rec.bags) then return end
+    local p = self:Prices(true)
+    local q = {}
+    for id in pairs(rec.bags) do
+        local okB, bound = pcall(function() return select(14, C_Item.GetItemInfo(id)) end)
+        if not (okB and (bound == 1 or bound == 4)) then          -- skip soulbound and quest items: they cannot be sold
+            q[#q + 1] = id
+        end
+    end
+    if #q == 0 then return end
+    local before = {}
+    for _, id in ipairs(q) do before[id] = p.items[id] and p.items[id][1] end
+    self.verify = { q = q, i = 0, before = before, at = 0 }
+    if not self.verifyFrame then
+        self.verifyFrame = CreateFrame("Frame")
+        self.verifyFrame:SetScript("OnUpdate", function(f) M:VerifyStep(f) end)
+    end
+    self.verifyFrame:Show()
+end
+
+-- check one bag item's live price; prices that differ from the scan are corrected and listed in chat
+function M:VerifyStep(f)
+    local v = self.verify
+    if not v or not self.isOpen or self.scan then self.verify = nil; f:Hide(); return end
+    local t = GetTime()
+    if t - v.at < 0.6 then return end
+    local C = _G.C_AuctionHouse
+    if C.IsThrottledMessageSystemReady then local ok, r = pcall(C.IsThrottledMessageSystemReady); if ok and r == false then return end end
+    v.i = v.i + 1
+    local id = v.q[v.i]
+    if not id then
+        -- done: say which prices changed a lot
+        self.verify = nil; f:Hide()
+        local p = self:Prices(true)
+        local fixed = {}
+        for i2, id2 in ipairs(v.q) do
+            local was, now2 = v.before[id2], p.items[id2] and p.items[id2][1]
+            if was and now2 and was > 0 and (now2 < was * 0.5 or now2 > was * 2) then fixed[#fixed + 1] = { id2, was, now2 } end
+        end
+        if #fixed > 0 and ns.Print then
+            local names = {}
+            for k = 1, math.min(3, #fixed) do
+                local e = fixed[k]
+                names[#names + 1] = ("%s %s > %s"):format(self:ItemName(e[1]) or "?", money(e[2]), money(e[3]))
+            end
+            ns:Print(("Checked your bags against the live listings: %d price%s corrected (%s%s)."):format(#fixed, #fixed == 1 and "" or "s", table.concat(names, ", "), #fixed > 3 and ", ..." or ""))
+        end
+        if self.PaintPanel then pcall(self.PaintPanel, self) end
+        return
+    end
+    v.at = t
+    local okK, key = pcall(C.MakeItemKey, id)
+    if okK and key then pcall(C.SendSearchQuery, key, {}, true) end
+end
 
 function M:OnLive(event, arg)
     if self.scan or not self.isOpen then return end
@@ -768,6 +858,7 @@ function M:MarkGone(id)
     self.liveCount = (self.liveCount or 0) + 1
 end
 
+-- turn browse results into prices (lowest only; browsing gives no per-listing data)
 function M:FinishBrowse()
     local sc = self.scan
     local items, n, skipped = {}, 0, 0
@@ -835,6 +926,7 @@ local function compact(list, h)
     end
 end
 
+-- add this scan to every item's price history, thin old points and drop what is too old
 function M:RecordHistory(p, items)
     local d = self.db
     local keep = (d and d.historyDays) or 60
@@ -1063,6 +1155,7 @@ function M:TipOn(key)
     return false
 end
 
+-- the auction lines in an item tooltip: price, vendor, trend, how fast it sells, crafting cost
 function M:TooltipLine(tooltip, itemID)
     if not self.enabled or not (self.db and self.db.tooltip) then return end
     self.tipHidden = false
@@ -1134,6 +1227,7 @@ function M:TooltipLine(tooltip, itemID)
     if self.ExtraLines then self:ExtraLines(tooltip, itemID, lo) end
 end
 
+-- hook the game's tooltips once so items show Evertally's lines
 function M:HookTooltips()
     if self.tipHooked or (ns.Off and ns.Off("tooltip")) then return end
     if self.HookBagTip then self:HookBagTip() end
@@ -1171,30 +1265,6 @@ function M:PaintButton()
     end
     b.status = p and p.time and p.time > 0 and ("Last scan: " .. ago(p.time) .. (p.by and (" by " .. p.by) or "") .. ", " .. (p.count or 0) .. " items.") or "No scan saved yet."
     if self.PaintPanel then self:PaintPanel() end
-end
-
-function M:MakeButton()
-    if self.button or not _G.AuctionHouseFrame then return end
-    local W = ns.Widgets
-    local b = W.Button(_G.AuctionHouseFrame, "Scan prices", 124, function() M:StartScan() end)
-    b:SetHeight(20)
-    b:SetPoint("TOPRIGHT", _G.AuctionHouseFrame, "TOPRIGHT", -34, -4)
-    -- the auction window's own title bar is drawn over a plain child button, so lift the button above it
-    if b.SetFrameStrata then b:SetFrameStrata("FULLSCREEN_DIALOG") end
-    if b.SetFrameLevel then b:SetFrameLevel(200) end
-    b:SetScript("OnEnter", function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Evertally: scan prices", 1, 0.82, 0.3)
-        GameTooltip:AddLine("Reads the whole auction list once and saves the cheapest and typical price of every item on this PC. Read-only: it never buys, bids or posts.", 0.9, 0.9, 0.9, true)
-        GameTooltip:AddLine("The game allows the whole list to be read only once every 15 minutes; if it is not available, Evertally reads it page by page and your current search results will change.", 0.7, 0.7, 0.75, true)
-        GameTooltip:AddLine(self.status or "", 0.6, 0.85, 0.6, true)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-    ns.navHud = ns.navHud or {}; ns.navHud[b] = true
-    self.button = b
-    self:PaintButton()
 end
 
 -- a small card at the top of the auction house window:
@@ -1307,6 +1377,7 @@ function M:OnDisable()
     if self.tab then self.tab:Hide() end
 end
 
+-- lines about the last scan for the Auctions report
 function M:LastScanLines(add)
     add("|cffe8b34fLast scan|r")
     local p = self:Prices()
@@ -1354,6 +1425,7 @@ function M:LastScanLines(add)
     end
 end
 
+-- the Auctions report: what this client's auction API offers and how the last scans went
 function M:Probe()
     local L = {}
     local function add(s) L[#L + 1] = s end
@@ -1541,6 +1613,7 @@ function M:Probe()
     return L
 end
 
+-- /et ah commands: price lookup, scan, report
 function M:Command(arg)
     arg = tostring(arg or "")
     local what = arg:match("^[Pp][Rr][Ii][Cc][Ee]%s+(.+)$")

@@ -29,6 +29,7 @@ local function ago(t)
     return floor(d / 86400 + 0.5) .. " days ago"
 end
 
+-- a progress bar with a gold frame
 local function bar(parent, w, h, color)
     color = color or WATER
     local f = CreateFrame("Frame", nil, parent)
@@ -111,6 +112,7 @@ end
 -- something with the button methods that is not on screen (old buttons the page still talks to)
 local function stub() local t = {} for _, k in ipairs({ "SetActive", "SetTip", "SetIcon", "SetLabel", "Show", "Hide", "SetShown" }) do t[k] = function() end end return t end
 
+-- a stat card: caption, big value and a small line below, with a help tooltip
 local function tile(parent, x, y, w, h, caption, helpTitle, helpText)
     local H = ns.Hub
     local c = quiet(H.Card(parent, w, h))
@@ -504,6 +506,7 @@ function M:ShowView(v)
     self:Paint(body)
 end
 
+-- the n most valuable items from a catch list, as "name xcount"
 local function topItemsText(items, f, n)
     local list = {}
     for id, c in pairs(items or {}) do list[#list + 1] = { id, c, (f.items[id] and f.items[id].copper or 0) / max(1, f.items[id] and f.items[id].n or 1) } end
@@ -788,6 +791,7 @@ function M:Paint(body)
     if v == "holes" then self:PaintHoles(body) end
 end
 
+-- the Fishing page for the hub
 function M.Page()
     return {
         id = "fishing", title = "Fishing", icon = "prof:Fishing", sub = "Your fishing journal and a one-click gear swap.",
@@ -808,6 +812,7 @@ end
 -- The prompt: a small card that asks, and only ever asks
 ---------------------------------------------------------------------
 local toast
+-- the small movable card used for the equip-your-pole question (made once)
 local function makeToast()
     if toast then return toast end
     local H = ns.Hub
@@ -845,6 +850,7 @@ local function makeToast()
 end
 M.dismissed = {}
 
+-- ask whether to put on fishing gear (kind "equip") or take it off ("back"), unless dismissed recently
 function M:Prompt(kind, key)
     local nowT = GetTime and GetTime() or 0
     if (self.dismissed[kind] or 0) > nowT then return end
@@ -873,21 +879,6 @@ end
 
 function M:HidePrompt(kind)
     if toast and toast:IsShown() and toast.kind == kind then toast:Hide() end
-end
-
--- a plain notice (medals): no buttons
-function M:Toast(title, text, _, kind)
-    local t = makeToast()
-    t.kind, t.key = "notice", nil
-    t.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
-    t.title:SetText(title); t.text:SetText(text or "")
-    t.go:Hide(); t.no:Hide()
-    t:Show()
-    if C_Timer and C_Timer.After then
-        local mine = (t.shownAt or 0) + 1
-        t.shownAt = mine
-        C_Timer.After(7, function() if t.shownAt == mine and t.kind == "notice" then t:Hide() end end)
-    end
 end
 
 ---------------------------------------------------------------------
@@ -937,6 +928,7 @@ function M:ExpirePrompt()
     if self:Yards(map, sp.x, sp.y, x, y) > (self.db.promptRange or 15) + 10 then toast:Hide() end
 end
 
+-- when you stand still at a place you have fished before without your pole, offer to put it on
 function M:Watch()
     pcall(function() M:ExpirePrompt() end)
     if not (self.enabled and (self.db.prompt or self.db.equipAtSpot)) then return end
@@ -988,6 +980,7 @@ end
 
 function M:TrackerShown() return tracker and tracker:IsShown() or false end
 
+-- the Fishing Hole tracker: catches, value and time for this trip, shown while your pole is on
 local function makeTracker()
     if tracker then return tracker end
     local H = ns.Hub

@@ -50,6 +50,7 @@ local function tipValue(v, frame)
     return v
 end
 
+-- tooltip for a frame
 function W.Tip(frame, title, text, anchor)
     frame.tipTitle, frame.tipText = title, text
     if frame.tipHooked then return end
@@ -82,6 +83,7 @@ function W.Header(parent, text)
     return fs
 end
 
+-- a button: the game's own look when available, a flat one otherwise
 function W.Button(parent, text, width, onClick)
     -- native stone/gold button when the client has the template, flat fallback otherwise
     local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
@@ -154,6 +156,7 @@ function W.IconTab(parent, iconName, label, onClick)
     local w = (t.text.GetStringWidth and t.text:GetStringWidth()) or 0
     if type(w) ~= "number" or w <= 0 then w = 7 * #(label or "") end
     t:SetSize(math.floor(w) + (hasIcon and 27 or 8) + 10, 26)
+    -- paint a button: normal, hover, active
     local function paint(self, hover)
         if self.active then
             self.hl:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.12)
@@ -176,33 +179,7 @@ function W.IconTab(parent, iconName, label, onClick)
     return t
 end
 
--- A round-ish icon button with an optional caption to its left (shown only while it differs from the idle text).
-function W.IconButton(parent, iconName, size, idleLabel, onClick)
-    size = size or 26
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(size, size)
-    b.edge = b:CreateTexture(nil, "BACKGROUND")
-    b.edge:SetAllPoints(b)
-    b.edge:SetColorTexture(0.42, 0.33, 0.16, 1)
-    b.bg = b:CreateTexture(nil, "BORDER")
-    b.bg:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1); b.bg:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
-    b.bg:SetColorTexture(0.16, 0.15, 0.20, 1)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(size - 8, size - 8)
-    b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
-    if ns.Art and ns.Art.SetIcon then ns.Art.SetIcon(b.icon, iconName) end
-    b.caption = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    b.caption:SetPoint("RIGHT", b, "LEFT", -8, 0)
-    b.caption:SetTextColor(1, 0.82, 0)
-    b.idle = idleLabel
-    b:SetScript("OnEnter", function(self) self.bg:SetColorTexture(0.28, 0.25, 0.32, 1) end)
-    b:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.16, 0.15, 0.20, 1) end)
-    b:SetScript("OnClick", function(self, ...) if onClick then onClick(self, ...) end end)
-    function b:SetLabel(t) self.caption:SetText((t and t ~= self.idle) and t or "") end
-    function b:SetTip(title, tx) W.Tip(self, title, tx) end
-    return b
-end
-
+-- a checkbox with a label
 function W.Checkbox(parent, label, get, set)
     local c = CreateFrame("Button", nil, parent)
     c:SetSize(240, 22)
@@ -285,6 +262,7 @@ function W.Cycle(parent, label, options, get, set)
     return f
 end
 
+-- a slider with a label and value
 function W.Slider(parent, label, minV, maxV, step, get, set, fmt)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(290, 22)
@@ -340,7 +318,6 @@ function W.Slider(parent, label, minV, maxV, step, get, set, fmt)
     f:Refresh()
     return f
 end
-
 
 -- Virtualized scrolling list: a fixed pool of row buttons, mouse wheel + draggable-free scrollbar.
 -- opts: rowHeight, onClick(item, button), onEnter(item, rowButton), onLeave(), render(row, item)
@@ -414,6 +391,7 @@ function W.List(parent, width, height, opts)
         self:Redraw()
     end
 
+    -- redraw a list's visible rows
     function f:Redraw()
         local n = #self.items
         local maxOff = math.max(0, n - self.visible)
@@ -456,6 +434,7 @@ function W.List(parent, width, height, opts)
     return f
 end
 
+-- a text box
 function W.EditBox(parent, width, get, set)
     local e = CreateFrame("EditBox", nil, parent)
     e:SetSize(width, 20)

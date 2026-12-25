@@ -267,17 +267,14 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
 pcall(ev.RegisterEvent, ev, "GET_ITEM_INFO_RECEIVED")      -- a name we were waiting for has arrived
-ev:SetScript("OnEvent", function(_, event)
-    if M.panel and M.panel:IsShown() and M.page == "bags" then
-        M.bagsDue = (event == "GET_ITEM_INFO_RECEIVED") and 0.4 or 0.5
-    end
-end)
-local tick = CreateFrame("Frame")
-tick:SetScript("OnUpdate", function(_, dt)
-    if M.bagsDue then
-        M.bagsDue = M.bagsDue - dt
-        if M.bagsDue <= 0 then M.bagsDue = nil; if M.page == "bags" then pcall(M.PaintBags, M) end end
-    end
+-- bags change in bursts (looting, sorting): repaint once, half a second after the burst, and only while the Bags page is open
+ev:SetScript("OnEvent", function()
+    if not (M.panel and M.panel:IsShown() and M.page == "bags") or M.bagsDue then return end
+    M.bagsDue = true
+    C_Timer.After(0.5, function()
+        M.bagsDue = nil
+        if M.panel and M.panel:IsShown() and M.page == "bags" then pcall(M.PaintBags, M) end
+    end)
 end)
 
 ---------------------------------------------------------------------
@@ -430,6 +427,7 @@ local function say(msg)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then DEFAULT_CHAT_FRAME:AddMessage("|cffe8b34fEvertally|r  " .. msg) end
 end
 
+-- put a bag item into the auction house sell box
 function M:SellItem(it)
     local AH = _G.AuctionHouseFrame
     if not (AH and AH:IsShown()) then return end
@@ -503,6 +501,7 @@ function M:LiveLowest(id)
 end
 
 local guard
+-- the sell guard: watch the auction house sell box and warn when the price is far off
 function M:GuardStart()
     if guard then guard:Show(); return end
     guard = CreateFrame("Frame", nil, UIParent)
@@ -543,9 +542,9 @@ function M:GuardStart()
                     elseif amt < live * 0.7 then
                         lbl:SetText(("|cffffd24a%d%% under the cheapest (%s).|r"):format(floor((1 - amt / live) * 100 + 0.5), money(live)))
                     else
-                        lbl:SetText(("|cff8a8a95Cheapest now: %s|r"):format(money(live)))
+                        lbl:SetText("")              -- a normal price: nothing extra under the game's own boxes
                     end
-                    lbl:Show()
+                    lbl:SetShown(lbl:GetText() ~= "")
                 elseif lbl then lbl:Hide() end
             elseif lbl then lbl:Hide() end
         end

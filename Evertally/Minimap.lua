@@ -7,6 +7,7 @@ local rad, deg, cos, sin, atan2 = math.rad, math.deg, math.cos, math.sin, math.a
 
 local RADIUS_PAD = 5
 
+-- place the minimap button on the edge of the minimap at an angle (round or square minimaps)
 local function place(btn, angle)
     local shape = GetMinimapShape and GetMinimapShape() or "ROUND"
     local r = (Minimap:GetWidth() / 2) + RADIUS_PAD
@@ -21,6 +22,7 @@ local function place(btn, angle)
     btn:SetPoint("CENTER", Minimap, "CENTER", x * r, y * r)
 end
 
+-- the minimap button's tooltip
 local function tooltip(btn)
     if not GameTooltip then return end
     GameTooltip:SetOwner(btn, "ANCHOR_LEFT")

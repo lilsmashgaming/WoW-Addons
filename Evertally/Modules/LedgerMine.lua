@@ -131,6 +131,7 @@ function M:CanCancel(row)
     return true
 end
 
+-- cancel one of your auctions (after you confirmed it)
 function M:DoCancel(aid)
     local C = _G.C_AuctionHouse
     if not aid or not self.isOpen or type(C) ~= "table" or type(C.CancelAuction) ~= "function" then return false end
@@ -158,6 +159,7 @@ function M:OnCancelled(aid)
 end
 
 local POPUP = "EVERTALLY_CANCEL_AUCTION"
+-- ask before cancelling an auction
 function M:AskCancel(row)
     local okC, why = self:CanCancel(row)
     if not okC then self:Say(why) return end
@@ -302,6 +304,7 @@ function M:Say(msg)
     if ns.Print then ns:Print(msg) elseif DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("Evertally: " .. tostring(msg)) end
 end
 
+-- tooltip for one of your auctions: price, cheapest, undercut
 function M:MineTip(owner, row)
     if not row or not GameTooltip then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")

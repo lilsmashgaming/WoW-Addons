@@ -36,7 +36,7 @@ Mt.state = { view = 1, segment = "current", unit = nil, spell = nil }   -- unit 
 ---------------------------------------------------------------------
 Mt.casts = { cur = {}, all = {} }
 local ev = CreateFrame("Frame")
-ev:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+if not (ev.RegisterUnitEvent and pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")) then ev:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED") end   -- your own casts only
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("DAMAGE_METER_RESET")
 ev:RegisterEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED")
@@ -78,6 +78,7 @@ function Mt:Available()
     return true
 end
 
+-- damage meter fights the game has kept
 function Mt:Sessions()
     local list = pc(C() and C().GetAvailableCombatSessions) or {}
     local out = {}
@@ -259,6 +260,7 @@ function Mt:Create()
     return f
 end
 
+-- meter view menu: damage, healing and so on
 function Mt:ViewMenu()
     local items = {}
     for i, v in ipairs(VIEWS) do
@@ -270,6 +272,7 @@ function Mt:ViewMenu()
     ns.Menu:Open(self.frame.viewBtn, items)
 end
 
+-- meter segment menu: current fight, overall, earlier fights
 function Mt:SegmentMenu()
     local items = {
         { text = "Current fight", checked = self.state.segment == "current", onClick = function() self.state.segment = "current"; self.state.unit, self.state.spell = nil, nil; self:Refresh() end },
@@ -287,6 +290,7 @@ function Mt:SegmentMenu()
     ns.Menu:Open(self.frame.segBtn, items)
 end
 
+-- click on a meter row: show that player's spells, or go back
 function Mt:RowClick(r)
     local st = self.state
     if not st.unit then
@@ -300,6 +304,7 @@ function Mt:RowClick(r)
     end
 end
 
+-- place the value columns of a meter row
 local function placeCols(r, spellView)
     r.val:ClearAllPoints(); r.c2:ClearAllPoints(); r.c3:ClearAllPoints()
     r.val:SetPoint("RIGHT", r, "RIGHT", -4, 0); r.val:SetWidth(60)

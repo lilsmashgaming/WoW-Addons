@@ -31,6 +31,7 @@ local function safe(v) return not (_G.issecretvalue and issecretvalue(v)) end
 local function num(v) return type(v) == "number" and safe(v) end
 local function stamp() return (time and time()) or 0 end
 
+-- gathering data for one kind (mining, herb, skinning), created on first use
 function M:Data(key)
     local d = self.db
     d.data = type(d.data) == "table" and d.data or {}
@@ -54,6 +55,7 @@ end
 local BY_ID = { [2575] = "mining", [2576] = "mining", [3564] = "mining", [10248] = "mining", [29354] = "mining", [32606] = "mining",
     [2366] = "herb", [2368] = "herb", [3570] = "herb", [11993] = "herb", [28695] = "herb", [32605] = "herb",
     [8613] = "skin", [8617] = "skin", [8618] = "skin", [10768] = "skin", [32678] = "skin" }
+-- which gathering skill a spell is (by spell id, then by name)
 local function kindOf(spellID)
     if type(spellID) == "number" and safe(spellID) and BY_ID[spellID] then return BY_ID[spellID] end
     local nm = spellName(spellID)
@@ -85,6 +87,7 @@ end
 local MERGE = 0.006          -- map units (0..1); about 5-10 yards in a normal zone
 local PER_MAP = 500
 
+-- where you are on the map, or nil with the reason in M.whyNot
 local function here()
     local CM = _G.C_Map
     if not (CM and CM.GetBestMapForUnit and CM.GetPlayerMapPosition) then M.whyNot = "the game gives no map position here"; return nil end

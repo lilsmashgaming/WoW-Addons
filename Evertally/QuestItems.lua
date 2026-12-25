@@ -20,6 +20,7 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("QUEST_LOG_UPDATE"); ev:RegisterEvent("QUEST_ACCEPTED"); ev:RegisterEvent("QUEST_REMOVED"); ev:RegisterEvent("QUEST_TURNED_IN")
 ev:SetScript("OnEvent", function() dirty = true end)
 
+-- the quests in your log (id and title)
 local function logQuests()
     local out = {}
     local C = _G.C_QuestLog
@@ -34,6 +35,7 @@ local function logQuests()
     return out
 end
 
+-- item id to the quests in your log that use it (rebuilt when the log changes)
 function Q.Index()
     if index and not dirty then return index end
     index, dirty = {}, false
@@ -79,6 +81,7 @@ local function questNote(qid)
     if type(t) == "string" and t ~= "" then return t end
 end
 
+-- extra objectives the quest database lists for a quest
 local function extraSteps(qid)
     local out = {}
     local ex = get("Quest", qid, "extraObjectives")
@@ -93,6 +96,7 @@ end
 
 -- every quest in the database that asks for an item (not just your log), built once in small slices so nothing stutters
 local allUses, allBuilding = nil, false
+-- the list of every quest item, built a slice at a time
 local function buildAll()
     if allUses or allBuilding then return end
     local Z = ns.Zones
@@ -102,6 +106,7 @@ local function buildAll()
     local ids = {}
     for id in pairs(ix.byId) do ids[#ids + 1] = id end
     local acc, pos = {}, 1
+    -- one slice of building the list
     local function slice()
         local stop = math.min(#ids, pos + 250)
         for i = pos, stop do
@@ -179,6 +184,7 @@ function Q.Unneeded(id)
     return st == "junk", why
 end
 
+-- quest lines in an item tooltip
 function Q.TooltipLines(tip, id)
     if not (tip and id) or secret(id) then return end
     local uses = Q.Index()[id]
@@ -241,6 +247,7 @@ end
 
 -- tooltip hook (the same safe one the Ledger uses)
 local hooked
+-- hook the item tooltip once
 function Q.Hook()
     if hooked or (ns.Off and ns.Off("tooltip")) then return end
     local TDP, ET = _G.TooltipDataProcessor, _G.Enum and Enum.TooltipDataType

@@ -276,17 +276,6 @@ function P:Reset(which)
     if self.frame then self:Refresh() end
 end
 
--- menu entries shared by the bar and the minimap button
-function P.ResetMenuItems()
-    return {
-        { text = "Sessions", header = true },
-        { text = "Reset XP session", onClick = function() P:Reset("xp") end },
-        { text = "Reset gold session", onClick = function() P:Reset("gold") end },
-        { text = "Reset both", onClick = function() P:Reset("both") end },
-        { text = "Undo last reset", onClick = function() ns:Print(ns:Undo() and "Restored the last reset." or "Nothing to undo.") end },
-    }
-end
-
 ---------------------------------------------------------------------
 -- The details panel: slides out under the bar while you hover it
 ---------------------------------------------------------------------
@@ -295,6 +284,7 @@ local ROW_H = 15
 
 local function line(list, label, value) list[#list + 1] = { label, value } end
 
+-- the Pulse details panel: XP and gold per hour with recent history
 function P:Details()
     local xp, gold = {}, {}
     local pace = ns.modules and ns.modules.pace
@@ -382,6 +372,7 @@ function P:BuildPanel()
     return pn
 end
 
+-- place the Pulse panel parts
 function P:LayoutPanel()
     local f, pn = self.frame, self.panel
     local w = max(460, f:GetWidth())
@@ -610,6 +601,7 @@ function P:SetDisplay(mode)
     if ns.Config and ns.Config.RefreshPage then pcall(ns.Config.RefreshPage, ns.Config) end
 end
 
+-- show or hide Pulse (combat, max level, settings)
 function P:UpdateVisibility()
     if not ns.db then return end
     ns.db.pulse = ns.db.pulse or { style = "gauge" }

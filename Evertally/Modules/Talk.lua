@@ -75,6 +75,7 @@ local function money(c)
     return table.concat(t, " ")
 end
 
+-- the quest's reward or required items as a list
 local function items(kind, n)
     local list = {}
     for i = 1, (n or 0) do
@@ -164,6 +165,7 @@ local function questDone(id, title)
     return nil
 end
 
+-- the choices of a gossip window
 local function entriesFromGossip()
     local list = {}
     local gi = C_GossipInfo
@@ -213,6 +215,7 @@ local function entriesFromGossip()
     return list
 end
 
+-- the quests offered or to turn in at a quest giver
 local function entriesFromGreeting()
     local list = {}
     local na = call(GetNumActiveQuests) or 0
@@ -228,6 +231,7 @@ local function entriesFromGreeting()
     return list
 end
 
+-- a dialogue view for the open window: NPC, text pages and choices
 local function makeView(kind)
     local v = { kind = kind, npc = npcName(), page = 1, entries = {}, titleText = "" }
     if kind == "detail" then
@@ -279,6 +283,7 @@ local function closeGame(v)
     end
 end
 
+-- choose a dialogue entry: accept, turn in, pick a gossip option
 local function selectEntry(v, e)
     if v.demo then ns:Print("Talk demo: would choose \"" .. e.text .. "\"."); return end
     local gi = C_GossipInfo
@@ -325,6 +330,7 @@ local function utf8Next(s, i)   -- index of the end of the character that starts
     return i
 end
 
+-- the dialogue box (built once)
 function M:Frame()
     if self.frame then return self.frame end
     local f = CreateFrame("Frame", "EvertallyTalkFrame", UIParent)
@@ -590,6 +596,7 @@ function M:OnLastPage()
     return v and v.page >= #v.pages
 end
 
+-- show the whole page at once (skip the typing)
 function M:Reveal()
     local v = self.view
     local f = self.frame
@@ -618,6 +625,7 @@ function M:Armed()
     return not (v and v.armAt and GetTime() < v.armAt)
 end
 
+-- type the text out a few words at a time
 function M:Tick(dt)
     if self.arming then
         local v = self.view
@@ -833,6 +841,7 @@ local BY_WORDS = {
 -- texture for a conversation option: the game's own option icon when it gives one, else by its type, else by its wording
 -- does the NPC you are talking to repair gear? (from QuestieDB's NPC flags: 16384 = repair; or the NPC says so in what they tell you)
 local repairCache = {}
+-- find the NPC again when the game lost it
 local function repairNpc()
     local ok, guid = pcall(function() return UnitGUID and UnitGUID("npc") end)
     if not ok or type(guid) ~= "string" then return false end
@@ -855,6 +864,7 @@ local function isVendorOption(e)
     return false
 end
 
+-- the icon for a dialogue option
 function M.OptionTexture(e)
     local said = false
     local vw = M.view
@@ -980,6 +990,7 @@ function M:PaintHint()
     f.hint:SetText(hint)
 end
 
+-- show a dialogue view in the box
 function M:Present(view)
     local f = self:Frame()
     self.view = view
@@ -1092,6 +1103,7 @@ function M:RefreshSheet()
     end
 end
 
+-- go back to the previous page
 function M:Back()
     local v = self.view
     if not v or v.page <= 1 then return end
@@ -1130,6 +1142,7 @@ end
 ---------------------------------------------------------------------
 local BLIZZ = { "QuestFrame", "GossipFrame" }
 
+-- hide or show Blizzard's own quest and gossip windows
 function M:Suppress(on)
     for _, name in ipairs(BLIZZ) do
         local bf = _G[name]
@@ -1157,6 +1170,7 @@ function M:ScheduleRestore()
 end
 
 local hookedBlizz = setmetatable({}, { __mode = "k" })     -- our own record: never write fields onto the game's frames
+-- hook Blizzard's quest and gossip windows once
 function M:HookBlizzard()
     for _, name in ipairs(BLIZZ) do
         local bf = _G[name]
@@ -1217,6 +1231,7 @@ end
 ---------------------------------------------------------------------
 local function yn(v) return v and "|cff6fe07ayes|r" or "|cffff6060NO|r" end
 
+-- the Talk report: which dialogue functions this client has
 function M:Probe()
     local lines = {}
     local function add(s) lines[#lines + 1] = s end
@@ -1266,6 +1281,7 @@ function M:Probe()
     return lines
 end
 
+-- /et talk commands
 function M:Command(arg)
     if arg == "demo" then
         if not self.enabled then ns:Print("Talk is switched off (settings > Modules)."); return end

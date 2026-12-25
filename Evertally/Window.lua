@@ -28,6 +28,7 @@ local EDGES = {
     tooltip = { file = "Interface\\Tooltips\\UI-Tooltip-Border", size = 12, inset = 3 },
 }
 
+-- create a tracker window
 function Window.New(data, index)
     local self = setmetatable({}, Window)
     self.data, self.index = data, index
@@ -112,6 +113,7 @@ function Window:CreateFrame()
     self:RestorePosition()
 end
 
+-- put a window back where it was saved
 function Window:RestorePosition()
     local p = self.data.point
     local f = self.frame
@@ -124,6 +126,7 @@ function Window:RestorePosition()
     end
 end
 
+-- save where a window is
 function Window:SavePosition()
     local f = self.frame
     local left, top = f:GetLeft(), f:GetTop()
@@ -147,6 +150,7 @@ function Window:StopSizing()
     if ns.Config and ns.Config.RefreshOpen then ns.Config:RefreshOpen() end
 end
 
+-- resize a window while it is being dragged
 function Window:UpdateSizing()
     local s = self.sizing
     if not s then return end
@@ -163,6 +167,7 @@ function Window:UpdateSizing()
     end
 end
 
+-- apply the look: border, colours, font, transparency
 function Window:ApplyStyle()
     local d, a, f = self.data, ns.db.appearance, self.frame
     local oldScale = f:GetScale() or 1
@@ -198,6 +203,7 @@ function Window:ApplyStyle()
     end
 end
 
+-- style a text with the window's font settings
 function Window:Style(fs, size)
     local a = ns.db.appearance
     local flags = Media:OutlineFlags(a.outline)
@@ -260,6 +266,7 @@ function Window:Create(kind)
     return w
 end
 
+-- take a row part from the pool (reused, never made again)
 function Window:Acquire(kind)
     local u = self.used[kind] + 1
     self.used[kind] = u
@@ -321,6 +328,7 @@ function Window:Signature(list, collapsed)
     return table.concat(ids, "|") .. (collapsed and "!c" or "")
 end
 
+-- rebuild a window's rows
 function Window:Rebuild()
     local d, f, a = self.data, self.frame, ns.db.appearance
     local list = self:ActiveList()
@@ -763,6 +771,7 @@ function ns:AddWindow(name)
     return d
 end
 
+-- remove a tracker window (one always stays)
 function ns:RemoveWindow(id)
     if #ns.db.windows <= 1 then return false end
     for i, d in ipairs(ns.db.windows) do
@@ -787,6 +796,7 @@ function ns:StyleAll()
     end
 end
 
+-- put every window back in its default place
 function ns:ResetPositions()
     for i, d in ipairs(ns.db.windows) do
         d.point = nil

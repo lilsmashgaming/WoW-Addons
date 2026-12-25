@@ -56,7 +56,6 @@ local M = ns:NewModule("nextup", "Quest Compass", {
 ns.NextUp = M
 
 local GOLD = { 0.91, 0.70, 0.31 }
-local WHITE = "Interface\\Buttons\\WHITE8X8"
 local PANEL_W = 330
 local ROW_H = 38
 local MAX_ROWS = 20
@@ -101,6 +100,7 @@ end
 -- item, so when the number finds nothing, look for the item by name in your bags. Returns count, and a link to the real item.
 local bagNames, bagNamesAt
 local bagIndexDebug
+-- count of each item in your bags (cached for a moment)
 local function bagIndex()
     local now = GetTime and GetTime() or 0
     if bagNames and bagNamesAt and now - bagNamesAt < 1 then return bagNames end
@@ -126,6 +126,7 @@ local function bagIndex()
     return t
 end
 bagIndexDebug = function() bagNamesAt = nil; return bagIndex() end
+-- how many of an item you have
 function M.ItemHave(id)
     local have = 0
     if _G.GetItemCount then local ok, c = pcall(_G.GetItemCount, id); if ok and tonumber(c) then have = tonumber(c) end end
@@ -138,6 +139,7 @@ function M.ItemHave(id)
     return 0
 end
 
+-- the item a quest gives you to use, if any
 function M.QuestItem(qid)
     if not qid then return nil end
     local idx = C_QuestLog and C_QuestLog.GetLogIndexForQuestID and call(C_QuestLog.GetLogIndexForQuestID, qid)
@@ -208,6 +210,7 @@ function M.PartyOnQuest(qid)
     return #on, #on + #off, on, off
 end
 
+-- the use-item button beside a quest row (a secure button: it can only be set up out of combat)
 local function useButton(f, i)
     f.use = f.use or {}
     local u = f.use[i]
@@ -287,6 +290,7 @@ end
 -- Blizzard's tracker
 ---------------------------------------------------------------------
 local BLIZZ_TRACKERS = { "QuestWatchFrame", "ObjectiveTrackerFrame", "WatchFrame" }
+-- hide or show Blizzard's own quest tracker
 function M:ApplyBlizzard()
     local hide = self.enabled and self.db.show and self.db.hideBlizzard and not (ns.Off and ns.Off("tracker"))
     self.hidden = self.hidden or {}
@@ -345,6 +349,7 @@ end
 M.GapFactor = gapFactor
 
 local diffCache = {}
+-- how hard a quest is for your level: colour, label and kill time
 function M.Difficulty(rec, plvl)
     plvl = plvl or 1
     local d = { gap = (rec and rec.lvl or plvl) - plvl, factor = 1, why = nil }
@@ -555,6 +560,7 @@ end
 
 -- what to actually do for a quest you hold: the first unfinished objective as "Kill 5 Boulderfist Ogre (3/8)"
 local VERB = { monster = "Kill", item = "Collect", object = "Use", event = "Do", player = "Kill" }
+-- a quest's objectives as text
 local function taskText(id)
     local objs = call(C_QuestLog and C_QuestLog.GetQuestObjectives, id)
     if type(objs) ~= "table" then return nil end
@@ -606,6 +612,7 @@ local function objectiveSpot(rec, pm, px, py)
     local ok, obj = pcall(lib.Quest.Get, rec.id, "objectives")
     if not ok or type(obj) ~= "table" then return nil end
     local best
+    -- add the spawns of an NPC or object to the list of places
     local function consider(entity, id, label)
         local spawns = spawnsOf(lib, entity, id)
         if not spawns then return end
@@ -680,6 +687,7 @@ end
 -- A quest that asks you to bring a found item (a book lying somewhere, not dropped by a creature) cannot be done from here until you
 -- hold that item, so it is not suggested before then. Items that creatures drop are normal collect quests and stay.
 local foundItemCache = {}
+-- whether a quest needs an item you have to find first
 function M.NeedsFoundItem(qid)
     local lib = _G.LibQuestieDB
     if not (qid and lib and lib.Quest and lib.Quest.Get and lib.Item and lib.Item.Get) then return false end
@@ -753,6 +761,7 @@ end
 -- which dungeon a quest belongs to: the game files these quests under the open-world zone next to the door, so look at where
 -- the quest's targets spawn and pick the spawn area that the quest database lists as a dungeon
 local dungeonOfCache = {}
+-- the dungeon a quest belongs to, if any
 function M.DungeonOf(rec, ix)
     local lib = _G.LibQuestieDB
     if not (rec and rec.id and lib and lib.Quest and lib.Quest.Get and ix and ix.dungeons) then return nil end
@@ -1063,6 +1072,7 @@ end
 ---------------------------------------------------------------------
 local WORK = { turnin = 0.4, pickup = 0.4 }
 
+-- rank every quest: turn-ins first, then what is close and fits your level
 function M:Rank()
     local z = Z()
     local acts = self.cands or {}
@@ -1249,6 +1259,7 @@ local function colorFor(c)
     return ({ red = "ff4040", orange = "ff8f2a", yellow = "ffe14a", green = "6fe07a", grey = "9a9aa5" })[c or "yellow"] or "ffe14a"
 end
 
+-- the Quest Compass window (built once)
 function M:Frame()
     if self.frame then return self.frame end
     local f = CreateFrame("Frame", "EvertallyNextUp", UIParent)
@@ -1511,6 +1522,7 @@ function M.Short(n)
     return tostring(floor(n))
 end
 
+-- tooltip for a Quest Compass row: objectives, where, why it is ranked here
 function M:RowTip(row)
     local a = row.act
     W.ShowTip(row, function(tt)
@@ -1668,6 +1680,7 @@ function M.DiffColor(q)
     colCache[ck] = c
     return c
 end
+-- a quest's colour by level, like the game's quest log
 function M.AreaColor1(q, lv)
     -- the game's own quest colours, by how far the quest is above or below you
     local z = Z()
@@ -1687,6 +1700,7 @@ function M.AreaBlobsAll(rec)
     local lib = ix and ix.lib
     if not (rec and lib and lib.Quest and lib.Quest.Get) then return nil end
     local byArea = {}
+    -- add spawn points with a label
     local function addPts(sp, lbl, item, turn)
         if type(sp) ~= "table" then return end
         for area, list in pairs(sp) do
@@ -1704,6 +1718,7 @@ function M.AreaBlobsAll(rec)
         local nm = nameOf(lib, entity, id) or "?"
         addPts(spawnsOf(lib, entity, id), fmt and fmt:format(nm) or nm, item, turn)
     end
+    -- where an item comes from (drops, objects, vendors)
     local function itemSources(id, kind)
         if not (lib.Item and lib.Item.Get) then return end
         local itn = nameOf(lib, "Item", id) or "the item"
@@ -1819,12 +1834,6 @@ function M.AreaBlobsAll(rec)
     return any and out or nil
 end
 
--- kept for tests and the single-area callers
-function M.AreaBlobs(rec, area)
-    local all = M.AreaBlobsAll(rec)
-    return all and all[area] or nil
-end
-
 local areaLbl2 = {}
 local areaTex, areaLbl, areaBtn, areaState, areaLegend, areaFrame = {}, {}, {}, nil, nil, nil
 local blobCache = {}
@@ -1846,44 +1855,6 @@ local function areaMapFor(area)
 end
 
 local function hiddenSet() M.db.mapHidden = M.db.mapHidden or {}; return M.db.mapHidden end
-
-local function legendRefresh(canvas, shown)
-    if not areaLegend then
-        local f = CreateFrame("Frame", nil, WorldMapFrame)
-        f:SetFrameStrata("HIGH")
-        f:SetSize(190, 20)
-        f.bg = f:CreateTexture(nil, "BACKGROUND"); f.bg:SetAllPoints(); f.bg:SetColorTexture(0, 0, 0, 0.6)
-        f.head = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        f.head:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -4); f.head:SetText("Compass circles (click to hide)")
-        f.rows = {}
-        areaLegend = f
-    end
-    local f = areaLegend
-    f:SetParent(WorldMapFrame); f:ClearAllPoints(); f:SetPoint("TOPLEFT", canvas, "TOPLEFT", 6, -6); f:Show()
-    for i, q in ipairs(shown) do
-        local r = f.rows[i]
-        if not r then
-            r = CreateFrame("Button", nil, f)
-            r:SetSize(186, 14)
-            r.sw = r:CreateTexture(nil, "OVERLAY"); r.sw:SetSize(10, 10); r.sw:SetPoint("LEFT", r, "LEFT", 2, 0)
-            r.tx = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r.tx:SetPoint("LEFT", r.sw, "RIGHT", 4, 0); r.tx:SetWidth(168); r.tx:SetJustifyH("LEFT")
-            r:SetScript("OnClick", function(self)
-                if not self.qid then return end
-                local h = hiddenSet(); h[self.qid] = (not h[self.qid]) or nil
-                M:RedrawAreas()
-            end)
-            f.rows[i] = r
-        end
-        r.qid = q.qid
-        r:ClearAllPoints(); r:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -4 - i * 15)
-        r.sw:SetColorTexture(M.DiffColor(q)[1], M.DiffColor(q)[2], M.DiffColor(q)[3], q.hidden and 0.25 or 1)
-        r.tx:SetText(("%d  %s"):format(i, q.name or "?"))
-        if q.hidden then r.tx:SetTextColor(0.5, 0.5, 0.5) else r.tx:SetTextColor(1, 1, 1) end
-        r:Show()
-    end
-    for i = #shown + 1, #f.rows do f.rows[i]:Hide() end
-    f:SetHeight(8 + 15 * (#shown + 1))
-end
 
 -- the tooltip for a circle: what the quest is, what it needs, what is at this spot, and where the missing item comes from
 local function circleTip(tt, q, b)
@@ -1913,6 +1884,7 @@ local function circleTip(tt, q, b)
     tt:AddLine((inLog and "Click: open it in your quest log." or "Not in your quest log yet.") .. "  Right-click: options.", 0.55, 0.55, 0.6)
 end
 
+-- highlight a quest's area on the map while its row is hovered
 function M:HoverQuest(act)
     local set
     if act then
@@ -1939,6 +1911,7 @@ function M.AreaStatus(qid)
     statusCache[qid] = c
     return c
 end
+-- what is done of a quest: in the log, complete, objectives done
 function M.AreaStatus1(qid)
     local st = { inLog = false, complete = false, done = {} }
     local objs = call(C_QuestLog and C_QuestLog.GetQuestObjectives, qid)
@@ -1960,6 +1933,7 @@ function M.AreaStatus1(qid)
     return st
 end
 
+-- whether one objective of a quest is already done
 local function itemSatisfied(it, st)
     if it.kind == "obj" then
         local nm = (it.name or ""):lower()
@@ -2024,6 +1998,7 @@ function M.SetGlow(qid)
     end
 end
 
+-- draw quest areas on the world map (never in combat)
 local function drawAreas()
     -- no work on the world map in combat: the game builds its own map pins then, and anything we touch can make it refuse ("blocked because of taint")
     if ns.Off and ns.Off("map") then return end
@@ -2302,7 +2277,6 @@ function M:ShowAreas(a)
     Z():ShowMap(uiMap)
     drawAreas()
 end
-function M:ClearAreas() areaState = nil; clearAreas() end
 function M:FollowTop() hiddenSet() ; self.db.mapHidden = {}; areaState = nil; self:AutoAreas() end
 
 -- names of items the quest needs from you (not given at pickup) that you do not carry. Cached per quest.
@@ -2326,6 +2300,7 @@ function M.MissingItems(qid)
     return out
 end
 
+-- how to do a quest, in steps
 function M.HowTo(qid)
     local out = {}
     local lib = _G.LibQuestieDB
@@ -2337,6 +2312,7 @@ function M.HowTo(qid)
         return get("Item", id, "name") or ("item " .. id)
     end
     local function have(id) return (M.ItemHave(id)) or 0 end
+    -- names of the places an NPC or object is found
     local function where(id)
         local names, n = {}, 0
         local drops = get("Item", id, "npcDrops")
@@ -2392,6 +2368,7 @@ function M.HowTo(qid)
     return out
 end
 
+-- facts about a quest: level, giver, turn-in, chain
 function M.QuestFacts(qid)
     local lib = _G.LibQuestieDB
     if not (qid and lib and lib.Quest and lib.Quest.Get) then return nil end
@@ -2661,6 +2638,7 @@ function M:BuildRoute(list, maxRows)
     return stops, flat
 end
 
+-- draw the Quest Compass rows
 function M:Render()
     local f = self:Frame()
     f:SetScale(self.db.scale or 1)
@@ -3083,8 +3061,6 @@ function M:OnDisable()
     if self.frame then self.frame:Hide() end
 end
 
-function M:OnOptionChanged() self:ApplyBlizzard(); self:Refresh(true) end
-
 ---------------------------------------------------------------------
 -- /et next ...  and the Debug report
 ---------------------------------------------------------------------
@@ -3233,6 +3209,7 @@ end
 
 function M:IsActive() return self.enabled and self.db.show and true or false end
 
+-- /et next commands
 function M:Command(arg)
     arg = (arg or ""):lower()
     local n = tonumber(arg:match("pace%s+(%d+)"))

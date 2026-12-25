@@ -28,6 +28,7 @@ function D:TrailReport()
     return L
 end
 
+-- text that is safe to show in an edit box: no hidden values, colour codes, textures or links
 local function clean(s)
     -- the game hides some strings from addons ("secret" values); they cannot be searched or edited, so show a stand-in
     if issecretvalue and issecretvalue(s) then return "(hidden by the game)" end
@@ -46,6 +47,7 @@ local function yn(v) return v and "yes" or "NO" end
 -- something an addon wrote runs "tainted" and then cannot read hidden values (the "secret values ... untainted execution" error).
 local SCAN_TABLES = { "GameTooltip", "TooltipDataProcessor", "TooltipUtil", "C_TooltipInfo", "Enum", "StaticPopupDialogs", "UISpecialFrames", "SlashCmdList",
     "Settings", "UIParent", "WorldFrame", "TooltipDataHandlerMixin", "GameTooltipDataMixin", "UNIT_POPUP", "CompactUnitFrame", "UnitPopupManager" }
+-- list global variables that addons have overwritten (a common cause of the game blocking actions)
 function D:TaintScan()
     local L = {}
     if not issecurevariable then return { "issecurevariable is not available on this client." } end
@@ -110,8 +112,37 @@ function D:TaintLogOn()
     return v ~= nil and v ~= "0"
 end
 
+-- errors and blocked actions kept in the saved data, so they are still there after a reload (or after the game
+-- offers to turn Evertally off). The newest 40, with the date.
+function D:Keep(kind, text, stack)
+    if not ns.db then return end
+    local L = type(ns.db.errlog) == "table" and ns.db.errlog or {}
+    ns.db.errlog = L
+    local now = date and date("%Y-%m-%d %H:%M:%S") or "?"
+    local last = L[#L]
+    if last and last.text == text then last.count = (last.count or 1) + 1; last.last = now; return end
+    L[#L + 1] = { when = now, kind = kind, text = tostring(text):sub(1, 1500), stack = stack and tostring(stack):sub(1, 6000) or nil,
+        version = ns.version, client = (GetBuildInfo and select(1, GetBuildInfo())) or "?" }
+    while #L > 40 do table.remove(L, 1) end
+end
+
+-- set up error capture: blocked actions and Lua errors are kept in the saved variables with a stack
 function D:Install()
     self:ApplyTaintLog()
+    -- the game's "Evertally has been blocked from an action" (the box that offers to disable it): which call, from where
+    if not self.blockWatch then
+        self.blockWatch = CreateFrame("Frame")
+        pcall(self.blockWatch.RegisterEvent, self.blockWatch, "ADDON_ACTION_BLOCKED")
+        pcall(self.blockWatch.RegisterEvent, self.blockWatch, "ADDON_ACTION_FORBIDDEN")
+        pcall(self.blockWatch.RegisterEvent, self.blockWatch, "MACRO_ACTION_BLOCKED")
+        self.blockWatch:SetScript("OnEvent", function(_, event, addon, func)
+            pcall(D.Keep, D, event, ("%s: %s tried %s"):format(event, tostring(addon), tostring(func)), debugstack and debugstack(3, 60, 0))
+            if D.TaintScan and tostring(addon) == ADDON then
+                local okS, lines = pcall(D.TaintScan, D)
+                if okS then pcall(D.Keep, D, "taintscan", table.concat(lines, "\n")) end
+            end
+        end)
+    end
     if self.installed or not (seterrorhandler and geterrorhandler) then return end
     self.installed = true
     local old = geterrorhandler()
@@ -133,6 +164,9 @@ function D:Install()
                 D.errors[#D.errors + 1] = ("[%s] secret-values error seen; taint scan follows"):format(date and date("%H:%M:%S") or "?")
                 for _, l in ipairs(lines) do D.errors[#D.errors + 1] = l end
             end
+        end
+        if m:find("Evertally", 1, true) or m:find("untainted execution", 1, true) or m:find("secret", 1, true) then
+            pcall(D.Keep, D, "error", m, debugstack and debugstack(3, 60, 0))
         end
         if m:find("Evertally", 1, true) then
             local n = #D.errors
@@ -316,6 +350,7 @@ function D:GroupFinderReport()
     local L = {}
     local function add(x) L[#L + 1] = x end
     local function safe(v) return not (_G.issecretvalue and issecretvalue(v)) end
+    -- one value as short, readable text for a report
     local function show(v)
         if not safe(v) then return "<secret>" end
         local t = type(v)
@@ -539,11 +574,21 @@ function D:GroupFinderReport()
     return L
 end
 
+-- saved errors and blocked actions (kept across reloads) followed by this session's errors
 function D:ErrorReport()
     local L = {}
-    if #self.errors == 0 then L[1] = "No Evertally Lua errors captured since login."
+    local kept = ns.db and ns.db.errlog
+    if type(kept) == "table" and #kept > 0 then
+        L[#L + 1] = ("Saved errors and blocked actions (kept across reloads, newest last, %d):"):format(#kept)
+        for _, e in ipairs(kept) do
+            L[#L + 1] = ("[%s] v%s client %s %s%s: %s"):format(e.when or "?", tostring(e.version), tostring(e.client), e.kind or "?", (e.count or 1) > 1 and (" x" .. e.count) or "", e.text or "")
+            if e.stack then L[#L + 1] = "    " .. e.stack:gsub("\n", "\n    ") end
+        end
+        L[#L + 1] = ""
+    end
+    if #self.errors == 0 then L[#L + 1] = "No Evertally Lua errors captured since login."
     else
-        L[1] = ("%d Lua error(s) naming Evertally captured since login:"):format(#self.errors)
+        L[#L + 1] = ("%d Lua error(s) naming Evertally captured since login:"):format(#self.errors)
         for _, e in ipairs(self.errors) do L[#L + 1] = e end
     end
     L[#L + 1] = ""
@@ -556,6 +601,7 @@ function D:ErrorReport()
     return L
 end
 
+-- which of the game's own textures and templates this client has (for the hub window's look)
 function D:UIReport()
     local L = {}
     local function add(x) L[#L + 1] = x end
@@ -664,6 +710,7 @@ function D:PvPReport()
     return L
 end
 
+-- PvP windows and helper functions this client has (open the PvP window first)
 function D:PvPFramesReport()
     local L = {}
     local function add(x) L[#L + 1] = x end
@@ -708,6 +755,7 @@ function D:PvPWindowReport()
     table.sort(keys)
     add("fields: " .. table.concat(keys, ", "):sub(1, 900))
     local seen, n = {}, 0
+    -- collect the visible texts of a frame and its children, up to a limit
     local function walk(fr, depth)
         if n > 160 or depth > 6 or seen[fr] then return end
         seen[fr] = true
@@ -768,6 +816,7 @@ local REPORTS = {
 
 D.REPORTS = REPORTS
 
+-- run the chosen report (or all of them) and return its lines, each one safe to copy
 function D:Collect(which)
     local out = {}
     for _, r in ipairs(REPORTS) do
@@ -797,6 +846,7 @@ function D:Show(which)
     self:Run(which or "all")
 end
 
+-- run a report and show it in the debug panel, selected so Ctrl+C copies it
 function D:Run(which)
     local f = self.frame
     local lines = self:Collect(which)

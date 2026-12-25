@@ -16,6 +16,7 @@ local function canvasOf()
     return (W.GetCanvas and W:GetCanvas()) or (W.ScrollContainer and W.ScrollContainer.Child)
 end
 
+-- one fishing-hole mark on the world map (made once, reused)
 local function pin(i, canvas)
     local p = pins[i]
     if p then return p end
@@ -87,6 +88,7 @@ end
 -- open the world map on a hole's map (out of combat; the game does not allow it in combat)
 function M:OpenMapAt(map)
     if InCombatLockdown and InCombatLockdown() then return end
+    if not ns.MayOpenGameUI("Open the map to see your fishing holes.") then return end
     local W = _G.WorldMapFrame
     if not W then return end
     if not W:IsShown() then

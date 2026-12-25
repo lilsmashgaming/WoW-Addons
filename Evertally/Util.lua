@@ -11,6 +11,7 @@ function ns.OwnTooltip()
     ns.ownTip = tip
     -- Shift (the game's "compare items" key) shows what you are wearing next to an item, as it does on the game's own tooltip
     if _G.ShoppingTooltip1 then tip.shoppingTooltips = { _G.ShoppingTooltip1, _G.ShoppingTooltip2 } end
+    -- show the compare tooltip when Shift is held
     local function compare()
         if not (tip:IsShown() and tip.GetItem and tip:GetItem()) then return end
         local want = (IsModifiedClick and IsModifiedClick("COMPAREITEMS")) or (IsShiftKeyDown and IsShiftKeyDown())
@@ -66,6 +67,7 @@ function F.Num(n)
     return F.Int(n)
 end
 
+-- seconds as "1h 05m"
 function F.Duration(sec)
     if not sec or sec ~= sec or sec == math.huge or sec < 0 then return "--" end
     sec = floor(sec)
@@ -147,6 +149,7 @@ local function toOptions(list)
     return o
 end
 
+-- font choices: built in and from other addons
 function Media:FontOptions()
     local o, seen = {}, {}
     for _, f in ipairs(FONTS) do
@@ -165,6 +168,7 @@ function Media:FontOptions()
     return o
 end
 
+-- the file of a font by name
 function Media:FontPath(name)
     for _, f in ipairs(FONTS) do
         if f[1] == name then return f[2] or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF" end
@@ -203,6 +207,7 @@ end
 function Media:TextColorOptions() return toOptions(TEXT_COLORS) end
 function Media:BarColorOptions() return toOptions(BAR_COLORS) end
 
+-- a colour by name (class colour too)
 function Media:Color(name)
     if name == "class" then
         local _, classFile = UnitClass("player")
@@ -222,6 +227,7 @@ local Perf = { jobs = {}, order = {}, since = 0 }
 ns.Perf = Perf
 local clock = debugprofilestop or function() return (GetTime and GetTime() or 0) * 1000 end
 
+-- time a function, kept for the performance report
 function Perf.Run(name, fn, ...)
     local t0 = clock()
     local a, b, c, d = fn(...)
@@ -251,6 +257,7 @@ function Perf.Memory()
     return ok and type(kb) == "number" and kb or nil
 end
 
+-- lines for the performance report
 function Perf.Lines()
     local L = {}
     local secs = (GetTime and Perf.since > 0) and (GetTime() - Perf.since) or 0

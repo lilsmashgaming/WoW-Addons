@@ -35,6 +35,7 @@ local function start()
 end
 
 local lastMoney, lastXP, lastMax
+-- add to this session's tally (time, gold, XP, fish, gathering)
 local function update(event)
     if not cur then return end
     cur.t1 = now()

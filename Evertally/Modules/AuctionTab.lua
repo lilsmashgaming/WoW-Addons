@@ -7,7 +7,6 @@ if not M then return end
 
 local floor, max, min = math.floor, math.max, math.min
 local ACCENT = { 0.91, 0.70, 0.31 }
-local PW, PH = 770, 430
 local MAXBARS = 60
 
 local function money(c) return (ns.Format and ns.Format.Money and ns.Format.Money(c)) or tostring(c) end
@@ -135,6 +134,7 @@ function M:StartIndex()
     self.indexPos, self.indexDone, self.indexPass = 0, false, 1
 end
 
+-- build the item name search index a slice at a time so the game never stutters
 function M:IndexStep(budget)
     if self.indexDone or not self.idList then return end
     local ids, lower, show = self.idList, self.nameLower, self.nameShow
@@ -182,6 +182,7 @@ function M:CanLoadNames()
     return C_Item and C_Item.RequestLoadItemDataByID and true or false
 end
 
+-- ask the game for item names that are not loaded yet, a few at a time
 function M:LoadStep(dt)
     if not (self.indexDone or (self.indexPass or 1) >= 2) or not self:CanLoadNames() then return end
     self.loadWait = (self.loadWait or 0) - dt
@@ -206,6 +207,7 @@ function M:LoadStep(dt)
     end
 end
 
+-- an item name arrived from the game: add it to the search index
 function M:NameArrived(id)
     if not (id and self.nameLower) then return end
     if self.nameLower[id] then return end

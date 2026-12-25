@@ -2,6 +2,23 @@
 
 All notable changes to Evertally. Newest first.
 
+## 0.42.0 - Accurate crafting prices, Apple TV fixes, clean-up
+
+- FIXED crafting costs and profits: the full scan sometimes read a whole stack's price as the price of one item, so about 50 common materials (Silk Cloth, Linen, Runecloth, Heavy Leather, Thorium...) were counted 5 to 20 times too high. Scans now always read listings as stack prices, and the wrong prices already saved repair themselves on load. Every cost and profit (tooltip Craft line, Ledger crafting, flips, leveling plan, Characters worth) now uses the cheapest listing: what materials cost to buy and what a result must compete with. "Typical" stays in the tooltip for reference.
+- FIXED bag prices after a scan: each item in your bags is checked against the live auction list right after a scan, and wrong prices are corrected (a listing of Simple Wood at 25g no longer sets its price).
+- FIXED Apple TV / controller play: Evertally no longer opens game windows, changes controller settings or takes over navigation while the game's controller bar is up, which made the game block actions ("Evertally has been blocked from an action"). The mail panel sits beside the mailbox, not inside it.
+- NEW Ledger > Crafting: clicking a recipe opens it in your profession window, even when the window is closed. If the game will not open it (in combat, or with the controller bar up), Evertally jumps to the recipe as soon as you open that profession yourself.
+- NEW Waymarks > Find: profession trainers show the skill range their rank teaches ("Expert 125-225 (level 20)"), and the list says where you stand and what to train next ("Tailoring 192/225 > Artisan at 200, level 35: 8 more skill"). The tooltip warns when a trainer's rank is too low for your next rank.
+- NEW Mail Attach tab: your bag items in a list; press A (or click) to attach one, or one button for all Cloth, Herbs, Ore, Leather or Dust.
+- CHANGED Zone Guide opens on the leveling route: the suggested zone follows your level and what you have finished, like a leveling guide ("14-22 The Barrens"), not only what is in your quest log.
+- FIXED Space to cast and hook while fishing. Loot from boxes and trunks counts in the Fishing Hole tracker while it is open.
+- FIXED Wayfarer: coming back to the desk puts your UI scale and controller setting back.
+- REMOVED the grey "Cheapest now" line under the auction sell price; only the red and yellow warnings remain.
+- REMOVED zone medal pop-ups (the Zone Guide still shows medals).
+- SECURITY: Party Sync only listens to party members and answers a request at most every 10 seconds; Sharing checks every price, point and spot a friend sends (sane values only, no text codes in names, limits per item) and answers a full request at most every 2 minutes.
+- FASTER: spell-cast events are received for your own casts only (not every player and nameplate nearby); events a switched-off module used are released; the fishing macro is checked when it changes instead of several times a second; bag repaint waits for the end of a burst.
+- CLEAN-UP: removed an unused test file (MeterProbe.lua), 24 functions and 13 values nothing used, and commented every larger function.
+
 ## 0.41.0 - Gathering map, Tallies removed
 
 - REMOVED Tallies: the page, the points, tiers, titles and share card, and the points line on Home. The game's own counts are still on the Statistics page. Home's top card now shows your gold on hand and where you are.

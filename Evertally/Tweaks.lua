@@ -12,8 +12,14 @@ local function getCV(cv)
     local ok, v = pcall(GetCVar, cv)
     if ok then return v end
 end
+-- set a game setting (not in combat)
 local function setCV(cv, v)
     if inCombat() then return false end
+    -- with the controller bar up, changing the soft-target settings from here makes the game block that bar (taint)
+    if cv:find("^SoftTarget") and ns.PadBarActive and ns.PadBarActive() then
+        ns:Print("Change " .. cv .. " in the game's own options while the controller interface is on (changing it from an addon makes the game block the controller bar).")
+        return false
+    end
     local ok = pcall(SetCVar, cv, tostring(v))
     return ok
 end
@@ -136,6 +142,7 @@ function T.RestoreOriginals()
     ns:Print(("Put back %d setting(s) to what they were before you used Tweaks."):format(n))
 end
 
+-- put every tweak back to the game's default
 function T.GameDefaults()
     if inCombat() then ns:Print("Not in combat.") return end
     local n = 0

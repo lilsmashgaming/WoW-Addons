@@ -23,6 +23,7 @@ local PAGES = {
     { "crafting", "Crafting", "prof:Blacksmithing" }, { "sales", "Sales", "coin" }, { "learned", "Learned", "rail:stats" },
 }
 
+-- a plain dark box
 local function panelBox(parent, w, h)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(w, h)
@@ -237,6 +238,7 @@ end
 
 local function age(t) return (M.Ago and M.Ago(t)) or "" end
 
+-- repaint the Ledger page that is open
 function M:LedgerRefresh()
     local P = self.panel
     if not (P and P.pages) then return end
@@ -371,22 +373,72 @@ function M:JumpTo(s)
     end
 end
 
--- show the Crafting page with one recipe highlighted; with open=true also ask the game to open it in the profession window
+-- show the Crafting page with one recipe highlighted; with open=true also open it in the game's profession window.
+-- The window open on that profession: jump to the recipe. Closed: open the profession and jump once it is ready.
+-- When the game must not be asked to open windows (the controller bar is up), the recipe is remembered and
+-- shown as soon as you open that profession yourself.
 function M:FocusRecipe(rid, open)
     self.focusRid = rid
     if self.page ~= "crafting" then self:ShowPage("crafting") else self:LedgerRefresh() end
     self:PaintFocus()
     local c = self.panel and self.panel.pages and self.panel.pages.crafting
     if not (c and open) then return end
+    local prof, rec
+    for name, data in pairs(self:MyRecipes()) do
+        if data.list and data.list[rid] then prof, rec = name, data.list[rid] end
+    end
+    if not prof then return end
+    local what = rec.name or "this recipe"
+    if self:ProfessionOpen(prof) then
+        local T = _G.C_TradeSkillUI
+        pcall(T.OpenRecipe, rid)
+        c.hint:SetText(("Showing %s in %s."):format(what, prof))
+        return
+    end
+    self.pendingRecipe = { rid = rid, prof = prof, at = (_G.time and time()) or 0 }
+    local T, line = _G.C_TradeSkillUI, self:SkillLineOf(prof)
+    if T and T.OpenTradeSkill and line and not (InCombatLockdown and InCombatLockdown()) and ns.MayOpenGameUI() and pcall(T.OpenTradeSkill, line) then
+        c.hint:SetText(("Opening %s at %s..."):format(prof, what))
+    else
+        c.hint:SetText(("Open your %s window: Evertally will jump to %s."):format(prof, what))
+    end
+end
+
+-- the game's profession window is open on this profession
+function M:ProfessionOpen(prof)
     local T = _G.C_TradeSkillUI
-    local opened = false
-    if T and T.OpenRecipe then opened = pcall(T.OpenRecipe, rid) end
-    -- name the recipe and its profession so the player can find it by hand if the game does not open it
-    for prof, data in pairs(self:MyRecipes()) do
-        local rec = data.list and data.list[rid]
-        if rec then
-            c.hint:SetText(opened and ("Asked the game to open %s in %s."):format(rec.name or "the recipe", prof)
-                or ("Open your %s window and look for %s."):format(prof, rec.name or "this recipe"))
+    if not (T and T.IsTradeSkillReady and T.GetBaseProfessionInfo) then return false end
+    local okR, ready = pcall(T.IsTradeSkillReady)
+    if not (okR and ready) then return false end
+    local okP, info = pcall(T.GetBaseProfessionInfo)
+    local name = okP and type(info) == "table" and (info.professionName or info.parentProfessionName)
+    return name == prof
+end
+
+-- the game's id for a profession (saved when its recipes were read, else looked up in your professions)
+function M:SkillLineOf(prof)
+    local data = self:MyRecipes()[prof]
+    if data and data.skillLine then return data.skillLine end
+    if not (GetProfessions and GetProfessionInfo) then return nil end
+    local list = { pcall(GetProfessions) }
+    for i = 2, #list do
+        local idx = list[i]
+        if idx then
+            local ok, name, _, _, _, _, _, line = pcall(GetProfessionInfo, idx)
+            if ok and name == prof and type(line) == "number" then return line end
         end
     end
+end
+
+-- a profession window opened: if a recipe is waiting for it, show it (a moment later, once the window is built)
+function M:OpenPending()
+    local p = self.pendingRecipe
+    if not p then return end
+    if ((_G.time and time()) or 0) - p.at > 300 then self.pendingRecipe = nil; return end
+    if not self:ProfessionOpen(p.prof) then return end
+    self.pendingRecipe = nil
+    C_Timer.After(0.3, function()
+        local T = _G.C_TradeSkillUI
+        if T and T.OpenRecipe and M:ProfessionOpen(p.prof) then pcall(T.OpenRecipe, p.rid) end
+    end)
 end

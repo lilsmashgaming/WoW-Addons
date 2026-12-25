@@ -132,6 +132,7 @@ function M:OnContext(event)
     if c then self.ctx[c[1]] = c[2] end
 end
 
+-- where a money change came from: auction, trade, mail, vendor, trainer, flight or loot
 function M:Source(delta)
     local x = self.ctx
     if x.bank then return "ignore" end

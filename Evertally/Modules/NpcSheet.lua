@@ -169,6 +169,7 @@ function S.Info(unit, opts)
     return d
 end
 
+-- the NPC info card (built once)
 function S:Frame()
     if self.frame then return self.frame end
     local f = CreateFrame("Frame", "EvertallyNpcSheet", UIParent)

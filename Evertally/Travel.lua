@@ -34,6 +34,7 @@ local function lookupZone(label, nameToZone)
     end
 end
 
+-- saved flight paths
 local function store()
     local c = Z.char
     c.taxi = c.taxi or {}
@@ -555,6 +556,7 @@ function T:MapFor(zone)
     return map
 end
 
+-- world position of a point in a zone
 function T:World(zone, x, y)
     local ix = Z.index
     local map = self:MapFor(zone)
@@ -568,6 +570,7 @@ end
 
 -- minutes to get from node a to node b on foot (or mount), nil when I can't tell
 local CROSS_ZONE_DETOUR = 3.0
+-- minutes to walk between two points
 function T:WalkMinutes(a, b)
     if a.zone == b.zone then
         local sec = self:WalkSeconds(a.zone, a.x, a.y, b.x, b.y)
@@ -583,11 +586,6 @@ function T:WalkMinutes(a, b)
         -- between zones the road is rarely straight (mountains, rivers, borders): allow a big detour
         return sqrt(dx * dx + dy * dy) * CROSS_ZONE_DETOUR / self:Speed() / 60
     end
-end
-
-local function nodeZone(name, nameToZone)
-    local _, z = split(name)
-    return z and nameToZone[z]
 end
 
 -- Build the list of places the planner can use
@@ -657,7 +655,6 @@ local function components(t)
     end
     return find
 end
-
 
 ---------------------------------------------------------------------
 -- Directions detail: compass heading, distance, zones crossed, and your own travel notes
@@ -755,6 +752,7 @@ function T:DeleteNote(i)
     if list[i] then table.remove(list, i); return true end
 end
 
+-- the quickest way to a place: walking, or flight paths you know
 function T:Route(zone, hub)
     local P = Z.profile or Z:Profile()
     local ix = Z.index
@@ -852,6 +850,7 @@ function T:StopNavigation(silent)
     if not silent then ns:Print("Navigation stopped.") end
 end
 
+-- follow travel progress and update the next step
 function T:Tick()
     local nav = self.nav
     if not nav then return end

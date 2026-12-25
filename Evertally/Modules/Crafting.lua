@@ -2,7 +2,6 @@
 -- (First Aid, Cooking, Fishing, Mining and so on), as rows for the tracker windows.
 -- Reads the client's own skill list; it does not craft, gather or press anything for you.
 local ADDON, ns = ...
-local F = ns.Format
 local floor = math.floor
 
 local M = ns:NewModule("crafts", "Professions", {
@@ -148,6 +147,7 @@ M:RegisterRow({ key = "uprate", label = "Skill-ups / hr", default = false,
         return ("%.1f"):format(M.char.ups / e * 3600)
     end })
 
+-- profession ranks for the tracker tooltip
 function M:FillTooltip(tt)
     local c = self.char
     if not (c and c.skills and next(c.skills)) then return end
@@ -272,6 +272,7 @@ end
 
 -- professions that have recipe data, primary crafts first
 local PRIMARY = { Alchemy = 1, Blacksmithing = 2, Enchanting = 3, Engineering = 4, Leatherworking = 5, Tailoring = 6 }
+-- your professions with rank and cap
 function M:Professions()
     local a = A()
     local list = {}

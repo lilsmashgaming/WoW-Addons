@@ -142,6 +142,7 @@ function M:LevelRate()
     return cur / r.secs * 3600
 end
 
+-- start the time-played-this-level clock
 function M:StartLevelClock()
     if self.lvlFrame then return end
     self.lvlFrame = CreateFrame("Frame")
@@ -239,6 +240,7 @@ function M:Rate()
     return self.char.total / e * 3600
 end
 
+-- XP per hour over the recent minutes
 function M:RollingRate()
     if not self:Warm() then return nil end
     local window = self.db.rollingMinutes * 60
