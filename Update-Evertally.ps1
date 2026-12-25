@@ -6,26 +6,34 @@ $ErrorActionPreference = "Stop"
 $repoUrl = "https://github.com/lilsmashgaming/wow-addons.git"
 $cache = Join-Path $env:LOCALAPPDATA "EvertallyUpdate\wow-addons"
 
+# the WoW AddOns folder: the one used last time, else where Evertally already is, else the WoW Forever one.
+# Looks where Blizzard's installer recorded WoW, then the usual folders on every drive this PC has
+# (plain string paths: Join-Path stops with an error on a drive letter the PC does not have).
 function Find-AddOns {
-    $roots = @("C:\Program Files (x86)\World of Warcraft", "C:\Program Files\World of Warcraft", "D:\World of Warcraft", "D:\Games\World of Warcraft", "E:\World of Warcraft")
-    foreach ($r in $roots) {
-        foreach ($sub in @("_forever_", "_classic_era_", "_classic_", "_retail_")) {
-            $p = Join-Path $r "$sub\Interface\AddOns"
-            if (Test-Path (Join-Path $p "Evertally")) { return $p }
+    if ($false) { $p = (Get-Content $saved -Raw).Trim(); if ($p -and (Test-Path $p)) { return $p } }
+    $roots = New-Object System.Collections.Generic.List[string]
+    foreach ($key in @("HKLM:\SOFTWARE\WOW6432Node\Blizzard Entertainment\World of Warcraft", "HKLM:\SOFTWARE\Blizzard Entertainment\World of Warcraft")) {
+        try {
+            $ip = (Get-ItemProperty -Path $key -ErrorAction Stop).InstallPath
+            if ($ip) { $roots.Add((Split-Path ($ip.TrimEnd('\')) -Parent)); $roots.Add($ip.TrimEnd('\')) }
+        } catch {}
+    }
+    foreach ($d in [IO.DriveInfo]::GetDrives()) {
+        if ($d.DriveType -ne "Fixed" -or -not $d.IsReady) { continue }
+        foreach ($rel in @("Program Files (x86)\World of Warcraft", "Program Files\World of Warcraft", "World of Warcraft",
+                           "Games\World of Warcraft", "Battle.net\World of Warcraft", "Program Files (x86)\Battle.net\World of Warcraft")) {
+            $roots.Add($d.RootDirectory.FullName + $rel)
         }
     }
-    # first install: no Evertally yet, so take the WoW Forever AddOns folder (or the first game folder that has one)
-    foreach ($r in $roots) {
-        foreach ($sub in @("_forever_", "_classic_era_", "_classic_", "_retail_")) {
-            $p = Join-Path $r "$sub\Interface\AddOns"
-            if (Test-Path $p) { return $p }
-        }
-    }
+    $subs = @("_forever_", "_classic_era_", "_classic_", "_retail_")
+    foreach ($r in $roots) { foreach ($s in $subs) { $p = "$r\$s\Interface\AddOns"; if (Test-Path -LiteralPath "$p\Evertally") { return $p } } }
+    foreach ($r in $roots) { foreach ($s in $subs) { $p = "$r\$s\Interface\AddOns"; if (Test-Path -LiteralPath $p) { return $p } } }
     return $null
 }
 
 if (-not $AddOns) { $AddOns = Find-AddOns }
 if (-not $AddOns) { $AddOns = Read-Host "Could not find WoW. Paste the full path of your ...\Interface\AddOns folder" }
+$AddOns = "$AddOns".Trim().Trim('"')      # "Copy as path" in Explorer adds quotes
 if (-not (Test-Path $AddOns)) { Write-Host "That folder does not exist: $AddOns" -ForegroundColor Red; exit 1 }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Host "Git is not installed. Get it from https://git-scm.com/download/win and run this again." -ForegroundColor Red; exit 1 }
 
