@@ -6,7 +6,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Compass_01
 ## X-License: MIT
 ## OptionalDeps: QuestieDB, Questie, TomTom, AtlasLootClassic
-## Version: 0.42.0
+## Version: 0.42.1
 ## SavedVariables: EvertallyDB
 ## SavedVariablesPerCharacter: EvertallyCharDB
 
@@ -40,7 +40,6 @@ Modules\LedgerEnchant.lua
 Modules\LedgerInventory.lua
 Modules\LedgerMine.lua
 Modules\LedgerInsight.lua
-Modules\Share.lua
 Travel.lua
 ZonesUI.lua
 HandyUI.lua

@@ -2,6 +2,10 @@
 
 All notable changes to Evertally. Newest first.
 
+## 0.42.1 - Sharing removed
+
+- REMOVED price and gathering spot sharing with Battle.net friends for now: it sent too much at once and may have been causing disconnects. Your saved prices and spots are kept.
+
 ## 0.42.0 - Accurate crafting prices, Apple TV fixes, clean-up
 
 - FIXED crafting costs and profits: the full scan sometimes read a whole stack's price as the price of one item, so about 50 common materials (Silk Cloth, Linen, Runecloth, Heavy Leather, Thorium...) were counted 5 to 20 times too high. Scans now always read listings as stack prices, and the wrong prices already saved repair themselves on load. Every cost and profit (tooltip Craft line, Ledger crafting, flips, leveling plan, Characters worth) now uses the cheapest listing: what materials cost to buy and what a result must compete with. "Typical" stays in the tooltip for reference.
